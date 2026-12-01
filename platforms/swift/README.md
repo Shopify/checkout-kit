@@ -736,6 +736,13 @@ Use `.onStart`, `.onUpdate`, `.onComplete`, and `.onLinkClick` for Shop Pay and 
 
 #### Customize wallet options
 
+To show only Shop Pay, pass a single wallet to `.wallets(_:)`.
+
+```swift
+ShopifyAcceleratedCheckoutButtons(cartID: cartID)
+  .wallets([.shopPay])
+```
+
 If your app offers pickup, show only Shop Pay when the cart contains a pickup-only item or the buyer has selected pickup. For other carts, the example shows both Apple Pay and Shop Pay.
 
 ```swift
