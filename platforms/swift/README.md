@@ -624,7 +624,7 @@ iOS handles checkout geolocation permission prompts through the system prompt. I
 
 ### Limitations
 
-Buyers can’t choose store pickup or a pickup point in Checkout Kit’s Apple Pay sheet. For pickup orders, open the full checkout sheet so buyers can choose a location and complete their purchase.
+Buyers can’t choose store pickup or a pickup point in Checkout Kit’s Apple Pay sheet. When a buyer selects pickup in your app, hide the Apple Pay button. To keep the Shop Pay button visible, [set `.wallets([.shopPay])`](#customize-wallet-options). If the buyer needs to choose a pickup location, open the full checkout sheet.
 
 ### Prerequisites
 
@@ -733,6 +733,15 @@ If the cart should use an authenticated buyer's identity, create or update it wi
 Return `.failed` when the app has already handled a cart-creation failure; no wallet opens and `onFail` is not called. If the closure throws, including a thrown `CancellationError`, `.onFail` receives the error and no wallet opens.
 
 Use `.onStart`, `.onUpdate`, `.onComplete`, and `.onLinkClick` for Shop Pay and Apple Pay’s web checkout fallback. These callbacks do not require a protocol client. Record success in `.onComplete`, then clear or refresh the cart in `.onDismiss`. Defer navigation or state changes that remove the accelerated checkout buttons until dismissal so the confirmation page remains visible.
+
+#### Customize wallet options
+
+Use `.wallets(_:)` to choose which buttons to show. For example, show only Shop Pay for pickup orders:
+
+```swift
+ShopifyAcceleratedCheckoutButtons(cartID: cartID)
+  .wallets([.shopPay])
+```
 
 #### Customize button height
 
