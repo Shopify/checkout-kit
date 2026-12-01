@@ -43,6 +43,7 @@ preloads remain shared across checkout entry points, not scoped to individual vi
 - [Offsite payments and links](#offsite-payments-and-links)
 - [Geolocation and pickup points](#geolocation-and-pickup-points)
 - [Accelerated Checkouts](#accelerated-checkouts)
+  - [Limitations](#limitations)
   - [Prerequisites](#prerequisites)
   - [Configure accelerated checkouts](#configure-accelerated-checkouts)
   - [Render buttons](#render-buttons)
@@ -620,6 +621,10 @@ iOS handles checkout geolocation permission prompts through the system prompt. I
 ## Accelerated Checkouts
 
 `ShopifyAcceleratedCheckouts` renders Shop Pay and Apple Pay buttons before the buyer opens the full checkout sheet. It supports cart-based and product-variant-based entry points on iOS 16+.
+
+### Limitations
+
+Checkout Kit’s Apple Pay button supports shipping. Buyers can’t select store pickup or choose a pickup point in the Apple Pay sheet. If a buyer wants to collect an order, open the full checkout sheet so they can choose a pickup location and complete the purchase.
 
 ### Prerequisites
 
