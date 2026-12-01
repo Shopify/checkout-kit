@@ -1178,6 +1178,10 @@ Custom permission handling lets you:
 
 Accelerated checkout buttons surface Apple Pay and Shop Pay options earlier in the buyer journey so more orders complete without leaving your app.
 
+### Limitations
+
+Checkout Kit’s Apple Pay button supports shipping. Buyers can’t select store pickup or choose a pickup point in the Apple Pay sheet. If a buyer wants to collect an order, open the full checkout sheet so they can choose a pickup location and complete the purchase.
+
 ### Prerequisites
 
 - iOS 16 or later
