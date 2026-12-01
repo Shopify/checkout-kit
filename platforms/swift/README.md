@@ -624,7 +624,7 @@ iOS handles checkout geolocation permission prompts through the system prompt. I
 
 ### Limitations
 
-Buyers can’t choose store pickup or a pickup point in Checkout Kit’s Apple Pay sheet. When a buyer selects pickup in your app, hide the Apple Pay button. To keep the Shop Pay button visible, [set `.wallets([.shopPay])`](#customize-wallet-options). If the buyer needs to choose a pickup location, open the full checkout sheet.
+Buyers can’t select store pickup or a pickup point in Checkout Kit’s Apple Pay sheet. If an item in the cart is available only for pickup, or the buyer selects pickup in your app, hide Apple Pay and keep Shop Pay visible. See [how to choose which wallets to show](#customize-wallet-options). If the buyer needs to select a pickup location, [open the full checkout sheet](#present-checkout).
 
 ### Prerequisites
 
@@ -736,11 +736,11 @@ Use `.onStart`, `.onUpdate`, `.onComplete`, and `.onLinkClick` for Shop Pay and 
 
 #### Customize wallet options
 
-Use `.wallets(_:)` to choose which buttons to show. For example, show only Shop Pay for pickup orders:
+Set `cartRequiresPickup` when an item is available only for pickup and `buyerSelectedPickup` when the buyer chooses pickup in your app. Show only Shop Pay in either case:
 
 ```swift
 ShopifyAcceleratedCheckoutButtons(cartID: cartID)
-  .wallets([.shopPay])
+  .wallets(cartRequiresPickup || buyerSelectedPickup ? [.shopPay] : [.shopPay, .applePay])
 ```
 
 #### Customize button height
