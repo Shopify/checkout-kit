@@ -43,6 +43,7 @@ preloads remain shared across checkout entry points, not scoped to individual vi
 - [Offsite payments and links](#offsite-payments-and-links)
 - [Geolocation and pickup points](#geolocation-and-pickup-points)
 - [Accelerated Checkouts](#accelerated-checkouts)
+  - [Limitations](#limitations)
   - [Prerequisites](#prerequisites)
   - [Configure accelerated checkouts](#configure-accelerated-checkouts)
   - [Render buttons](#render-buttons)
@@ -621,6 +622,10 @@ iOS handles checkout geolocation permission prompts through the system prompt. I
 
 `ShopifyAcceleratedCheckouts` renders Shop Pay and Apple Pay buttons before the buyer opens the full checkout sheet. It supports cart-based and product-variant-based entry points on iOS 16+.
 
+### Limitations
+
+Buyers can’t select store pickup or a pickup point in Checkout Kit’s Apple Pay sheet. If an item in the cart is available only for pickup, or the buyer selects pickup in your app, hide Apple Pay and keep Shop Pay visible. See [how to choose which wallets to show](#customize-wallet-options). If the buyer needs to select a pickup location, [open the full checkout sheet](#present-checkout).
+
 ### Prerequisites
 
 - iOS 16.0+
@@ -728,6 +733,22 @@ If the cart should use an authenticated buyer's identity, create or update it wi
 Return `.failed` when the app has already handled a cart-creation failure; no wallet opens and `onFail` is not called. If the closure throws, including a thrown `CancellationError`, `.onFail` receives the error and no wallet opens.
 
 Use `.onStart`, `.onUpdate`, `.onComplete`, and `.onLinkClick` for Shop Pay and Apple Pay’s web checkout fallback. These callbacks do not require a protocol client. Record success in `.onComplete`, then clear or refresh the cart in `.onDismiss`. Defer navigation or state changes that remove the accelerated checkout buttons until dismissal so the confirmation page remains visible.
+
+#### Customize wallet options
+
+To show only Shop Pay, pass a single wallet to `.wallets(_:)`.
+
+```swift
+ShopifyAcceleratedCheckoutButtons(cartID: cartID)
+  .wallets([.shopPay])
+```
+
+If your app offers pickup, show only Shop Pay when the cart contains a pickup-only item or the buyer has selected pickup. For other carts, the example shows both Apple Pay and Shop Pay.
+
+```swift
+ShopifyAcceleratedCheckoutButtons(cartID: cartID)
+  .wallets(cartRequiresPickup || buyerSelectedPickup ? [.shopPay] : [.shopPay, .applePay])
+```
 
 #### Customize button height
 
