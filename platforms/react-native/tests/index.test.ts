@@ -695,10 +695,16 @@ describe('ShopifyCheckoutKit', () => {
       const instance = new ShopifyCheckout();
       const onDismiss = jest.fn();
       const onFail = jest.fn();
-      instance.present(checkoutUrl, {onDismiss, onFail});
+      const onPresentationRejected = jest.fn();
+      instance.present(checkoutUrl, {
+        onDismiss,
+        onFail,
+        onPresentationRejected,
+      });
       const rejectedDispatch = lastDispatch();
       NativeModule.present.mock.calls[0][2](false);
       expect(remove).toHaveBeenCalledTimes(1);
+      expect(onPresentationRejected).toHaveBeenCalledTimes(1);
       expect(onDismiss).not.toHaveBeenCalled();
       expect(onFail).not.toHaveBeenCalled();
 
@@ -792,11 +798,14 @@ describe('ShopifyCheckoutKit', () => {
         const second = anotherInstance ? new ShopifyCheckout() : first;
         const onDismiss = jest.fn();
         const replacementDismiss = jest.fn();
+        const onPresentationRejected = jest.fn();
         first.present(checkoutUrl, {onDismiss, linkAction: 'handled'});
         second.present('https://example.test/other', {
           onDismiss: replacementDismiss,
+          onPresentationRejected,
           linkAction: 'cancel',
         });
+        expect(onPresentationRejected).toHaveBeenCalledTimes(1);
         expect(NativeModule.present).toHaveBeenCalledTimes(1);
         expect(NativeModule.present).toHaveBeenCalledWith(
           checkoutUrl, 'handled', expect.any(Function),

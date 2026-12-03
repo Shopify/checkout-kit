@@ -243,6 +243,11 @@ export interface GeolocationRequestEvent {
 /** Lifecycle callbacks and link policy for a checkout presentation. */
 export interface PresentCallbacks extends CheckoutEventHandlers {
   /**
+   * Fires when a checkout presentation is rejected, either because another
+   * presentation is still active or because the native SDK did not accept it.
+   */
+  onPresentationRejected?: () => void;
+  /**
    * Fires when the checkout sheet requests geolocation permissions.
    * Only Android currently delivers this callback; on iOS the
    * `present()` call accepts the handle but never invokes it.
