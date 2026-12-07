@@ -121,7 +121,6 @@ dependencies {
     testImplementation libs.findLibrary('robolectric').get()
     testImplementation libs.findLibrary('mockito-core').get()
     testImplementation libs.findLibrary('mockito-kotlin').get()
-    testImplementation libs.findLibrary('mockito-android').get()
     testImplementation libs.findLibrary('assertj-core').get()
     testImplementation libs.findLibrary('awaitility').get()
 
