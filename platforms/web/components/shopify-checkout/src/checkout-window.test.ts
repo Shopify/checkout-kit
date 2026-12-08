@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmbeddedCheckoutProtocol } from "@shopify/embedded-checkout-protocol";
+import { createCheckoutKitTelemetryForTesting } from "@shopify/checkout-kit-telemetry";
 
 import "./register";
 import { DEFAULT_POPUP_WIDTH, DEFAULT_POPUP_HEIGHT } from "./shopify-checkout";
 import type { ShopifyCheckout } from "./shopify-checkout";
-import { mockTelemetry } from "@shopify/checkout-kit-core/checkout/testing";
+import { overrideTelemetryFactoryForTesting } from "@shopify/checkout-kit-core/checkout/telemetry";
+import {
+  installTestTelemetryFactory,
+  mockTelemetry,
+} from "@shopify/checkout-kit-core/checkout/testing";
 
 const EMBED_PROTOCOL_VERSION = EmbeddedCheckoutProtocol.specVersion;
 
@@ -32,6 +37,8 @@ describe("<shopify-checkout>", () => {
     // into tests in this file or another concurrently running suite.
     document.body.innerHTML = "";
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    installTestTelemetryFactory();
   });
 
   describe("target", () => {
@@ -96,28 +103,304 @@ describe("<shopify-checkout>", () => {
   });
 
   describe("src", () => {
-    it("closes the active presentation when the URL changes", () => {
+    it.each([
+      ["replace", (checkout: ShopifyCheckout) => (checkout.src = "https://new.example/checkout")],
+      ["empty string", (checkout: ShopifyCheckout) => (checkout.src = "")],
+      ["undefined", (checkout: ShopifyCheckout) => (checkout.src = undefined)],
+    ])(
+      "closes the active presentation and clears the snapshot when src changes via %s",
+      async (_label, updateSrc) => {
+        const checkout = renderCheckout({ target: "popup" });
+        const firstWindow = createMockWindow();
+        vi.spyOn(window, "open").mockReturnValueOnce(firstWindow);
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
+        vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(() => {});
+        const observedInClose: Array<{ checkout: unknown; error: unknown }> = [];
+        const onClose = vi.fn(() =>
+          observedInClose.push({ checkout: checkout.checkout, error: checkout.error }),
+        );
+        checkout.addEventListener("close", onClose);
+
+        checkout.open();
+        sendProtocolMessage(firstWindow, checkout.src, "ec.start", {
+          checkout: makeCheckoutPayload({
+            id: "checkout-a",
+            buyer: { email: "buyer-a@example.test" },
+          }),
+        });
+        await vi.waitFor(() => expect(checkout.checkout?.id).toBe("checkout-a"));
+        expect(checkout.checkout?.buyer?.email).toBe("buyer-a@example.test");
+
+        updateSrc(checkout);
+
+        expect(firstWindow.close).toHaveBeenCalledOnce();
+        expect(onClose).toHaveBeenCalledOnce();
+        expect(observedInClose).toEqual([{ checkout: undefined, error: undefined }]);
+        expect(checkout.checkout).toBeUndefined();
+        expect(checkout.error).toBeUndefined();
+      },
+    );
+
+    it.each([
+      ["replace", (checkout: ShopifyCheckout) => (checkout.src = "https://new.example/checkout")],
+      ["removeAttribute", (checkout: ShopifyCheckout) => checkout.removeAttribute("src")],
+    ])(
+      "retains the last snapshot on explicit close with unchanged src, then clears it on %s",
+      async (_label, updateSrc) => {
+        const checkout = renderCheckout({ target: "popup" });
+        const firstWindow = createMockWindow();
+        vi.spyOn(window, "open").mockReturnValue(firstWindow);
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
+        vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(() => {});
+        const onClose = vi.fn();
+        checkout.addEventListener("close", onClose);
+
+        checkout.open();
+        sendProtocolMessage(firstWindow, checkout.src, "ec.start", {
+          checkout: makeCheckoutPayload({
+            id: "checkout-a",
+            buyer: { email: "buyer-a@example.test" },
+          }),
+        });
+        await vi.waitFor(() => expect(checkout.checkout?.id).toBe("checkout-a"));
+
+        checkout.close();
+        expect(onClose).toHaveBeenCalledOnce();
+        expect(checkout.checkout?.id).toBe("checkout-a");
+        expect(checkout.checkout?.buyer?.email).toBe("buyer-a@example.test");
+
+        updateSrc(checkout);
+        expect(checkout.checkout).toBeUndefined();
+        expect(onClose).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("clears source-specific errors on src change while preserving unsupported_browser", async () => {
       const checkout = renderCheckout({ target: "popup" });
-      const firstWindow = createMockWindow();
-      const secondWindow = createMockWindow();
-      const windowOpenSpy = vi
-        .spyOn(window, "open")
-        .mockReturnValueOnce(firstWindow)
-        .mockReturnValueOnce(secondWindow);
+      const windows = [createMockWindow(), createMockWindow(), createMockWindow()] as const;
+      const openSpy = vi.spyOn(window, "open");
+      for (const win of windows) openSpy.mockReturnValueOnce(win);
       vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
       vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(() => {});
       const onClose = vi.fn();
       checkout.addEventListener("close", onClose);
+      const invalidCartError = {
+        error: {
+          ucp: { version: EMBED_PROTOCOL_VERSION, status: "error" },
+          messages: [
+            {
+              type: "error",
+              code: "invalid_cart",
+              content: "Cart unavailable",
+              severity: "unrecoverable",
+            },
+          ],
+        },
+      };
 
+      // Terminal protocol error after open, then src change after close.
       checkout.open();
-      checkout.src = "https://new.example/checkout";
-
-      expect(firstWindow.close).toHaveBeenCalledOnce();
+      sendProtocolMessage(windows[0], checkout.src, "ec.error", invalidCartError);
+      await vi.waitFor(() => expect(checkout.error?.code).toBe("invalid_cart"));
       expect(onClose).toHaveBeenCalledOnce();
 
+      checkout.src = "https://shop.example.test/checkouts/B";
+      expect(checkout.error).toBeUndefined();
+      expect(onClose).toHaveBeenCalledOnce();
+
+      // Mutating the exposed error object cannot spoof a browser-level error.
       checkout.open();
-      expect(new URL(windowOpenSpy.mock.calls[1]![0]!).origin).toBe("https://new.example");
-      expect(secondWindow.close).not.toHaveBeenCalled();
+      sendProtocolMessage(windows[1], checkout.src, "ec.error", invalidCartError);
+      await vi.waitFor(() => expect(checkout.error?.code).toBe("invalid_cart"));
+      checkout.error!.code = "unsupported_browser";
+      checkout.src = "https://shop.example.test/checkouts/B-mutated";
+      expect(checkout.error).toBeUndefined();
+      expect(onClose).toHaveBeenCalledTimes(2);
+
+      // Terminal protocol error where the error listener replaces src while still active.
+      checkout.open();
+      sendProtocolMessage(windows[2], checkout.src, "ec.start", {
+        checkout: makeCheckoutPayload({ id: "checkout-b" }),
+      });
+      await vi.waitFor(() => expect(checkout.checkout?.id).toBe("checkout-b"));
+      const observedInClose: Array<{ checkout: unknown; error: unknown }> = [];
+      checkout.addEventListener(
+        "close",
+        () => observedInClose.push({ checkout: checkout.checkout, error: checkout.error }),
+        { once: true },
+      );
+      checkout.addEventListener(
+        "error",
+        () => {
+          checkout.src = "https://shop.example.test/checkouts/B2";
+        },
+        { once: true },
+      );
+      sendProtocolMessage(windows[2], checkout.src, "ec.error", invalidCartError);
+      await vi.waitFor(() => expect(observedInClose).toHaveLength(1));
+      expect(observedInClose).toEqual([{ checkout: undefined, error: undefined }]);
+      expect(checkout.checkout).toBeUndefined();
+      expect(checkout.error).toBeUndefined();
+      expect(onClose).toHaveBeenCalledTimes(3);
+
+      // Invalid URL local sdk_error clears when src changes.
+      checkout.src = "http://insecure.example.test/checkout";
+      checkout.open();
+      expect(checkout.error?.code).toBe("sdk_error");
+
+      checkout.src = "https://shop.example.test/checkouts/C";
+      expect(checkout.error).toBeUndefined();
+
+      // Browser-level unsupported_browser is not source-specific.
+      vi.stubGlobal("HTMLDialogElement", undefined);
+      checkout.open();
+      expect(checkout.error?.code).toBe("unsupported_browser");
+
+      checkout.src = "https://shop.example.test/checkouts/D";
+      expect(checkout.error?.code).toBe("unsupported_browser");
+    });
+
+    it("preserves close/open cardinality on source replacement, reopen, and unchanged src", async () => {
+      const checkout = renderCheckout({
+        target: "popup",
+        src: "https://shop.example.test/checkouts/A",
+      });
+      const windows = [createMockWindow(), createMockWindow(), createMockWindow()] as const;
+      const openSpy = vi.spyOn(window, "open");
+      for (const win of windows) openSpy.mockReturnValueOnce(win);
+      vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
+      vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(() => {});
+      const events: string[] = [];
+      checkout.addEventListener("start", () => events.push("start"));
+      checkout.addEventListener("update", () => events.push("update"));
+      checkout.addEventListener("close", () => events.push("close"));
+
+      const sharedPayload = makeCheckoutPayload({ id: "checkout-a" });
+      checkout.open();
+      sendProtocolMessage(windows[0], checkout.src, "ec.start", { checkout: sharedPayload });
+      await vi.waitFor(() => expect(events).toEqual(["start"]));
+
+      // Same-value src assignment is a no-op and keeps the presentation and snapshot.
+      const currentSrc = checkout.src;
+      checkout.src = currentSrc;
+      expect(windows[0].close).not.toHaveBeenCalled();
+      expect(checkout.checkout?.id).toBe("checkout-a");
+      expect(events).toEqual(["start"]);
+
+      // Replacing src closes once without opening; a subsequent open() emits no extra close.
+      checkout.src = "https://new.example/checkouts/B";
+      expect(windows[0].close).toHaveBeenCalledOnce();
+      expect(events).toEqual(["start", "close"]);
+      expect(openSpy).toHaveBeenCalledOnce();
+
+      checkout.open();
+      expect(new URL(openSpy.mock.calls[1]![0] as string).origin).toBe("https://new.example");
+      expect(events).toEqual(["start", "close"]);
+      // The replacement emits an update even if its first snapshot matches the prior checkout.
+      sendProtocolMessage(windows[1], checkout.src, "ec.totals.change", {
+        checkout: sharedPayload,
+      });
+      await vi.waitFor(() => expect(events).toEqual(["start", "close", "update"]));
+      expect(checkout.checkout?.id).toBe("checkout-a");
+
+      // Reopening from inside the close callback after src replacement emits a single close.
+      checkout.addEventListener(
+        "close",
+        () => {
+          expect(checkout.checkout).toBeUndefined();
+          checkout.open();
+        },
+        { once: true },
+      );
+      checkout.src = "https://shop.example.test/checkouts/C";
+      expect(events).toEqual(["start", "close", "update", "close"]);
+      expect(openSpy).toHaveBeenCalledTimes(3);
+      expect(new URL(openSpy.mock.calls[2]![0] as string).pathname).toBe("/checkouts/C");
+      expect(windows[2].close).not.toHaveBeenCalled();
+    });
+
+    it("distinguishes source replacement and reopen from failures in telemetry without sensitive labels", async () => {
+      const exported: unknown[] = [];
+      const telemetry = createCheckoutKitTelemetryForTesting({
+        sdkVersion: "test",
+        fetch: (_url, init) => {
+          exported.push(JSON.parse(String(init.body)));
+          return Promise.resolve({ ok: true });
+        },
+      });
+      const recordError = vi.spyOn(telemetry, "recordError");
+      const recordNavigationDuration = vi.spyOn(telemetry, "recordNavigationDuration");
+      const recordReadyDuration = vi.spyOn(telemetry, "recordReadyDuration");
+      overrideTelemetryFactoryForTesting(() => telemetry);
+
+      const checkout = renderCheckout({
+        target: "popup",
+        src: "https://shop.example.test/checkouts/secret-a",
+      });
+      const windows = [
+        createMockWindow(),
+        createMockWindow(),
+        createMockWindow(),
+        createMockWindow(),
+      ] as const;
+      const openSpy = vi.spyOn(window, "open");
+      for (const win of windows) openSpy.mockReturnValueOnce(win);
+      vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
+      vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(() => {});
+
+      // Replace src after ec.ready + ec.start -> no error or failure duration.
+      checkout.open();
+      sendProtocolMessage(windows[0], checkout.src, "ec.ready", { delegate: [] }, "ready-a");
+      sendProtocolMessage(windows[0], checkout.src, "ec.start", {
+        checkout: makeCheckoutPayload({
+          id: "checkout-secret-a",
+          buyer: { email: "buyer-a@example.test" },
+        }),
+      });
+      await vi.waitFor(() => expect(checkout.checkout?.id).toBe("checkout-secret-a"));
+
+      checkout.src = "https://shop.example.test/checkouts/secret-b";
+
+      // Replace src before ec.ready -> not_ready duration only, no error or navigation failure.
+      checkout.open();
+      checkout.src = "https://shop.example.test/checkouts/secret-c";
+
+      // Reopen while active before ec.ready, then complete handshake + start on C.
+      checkout.open();
+      checkout.open();
+      sendProtocolMessage(windows[3], checkout.src, "ec.ready", { delegate: [] }, "ready-c");
+      sendProtocolMessage(windows[3], checkout.src, "ec.start", {
+        checkout: makeCheckoutPayload({
+          id: "checkout-secret-c",
+          buyer: { email: "buyer-c@example.test" },
+        }),
+      });
+      await vi.waitFor(() => expect(checkout.checkout?.id).toBe("checkout-secret-c"));
+
+      expect(recordError).not.toHaveBeenCalled();
+      expect(recordNavigationDuration.mock.calls.map(([metric]) => metric.result)).toEqual([
+        "success",
+        "success",
+      ]);
+      expect(recordReadyDuration.mock.calls.map(([metric]) => metric.result)).toEqual([
+        "ready",
+        "not_ready",
+        "not_ready",
+        "ready",
+      ]);
+
+      await expect(telemetry.flush()).resolves.toBe(true);
+      expect(exported).toHaveLength(1);
+      const serialized = JSON.stringify(exported);
+      expect(serialized).not.toContain("checkout_kit_error");
+      expect(serialized).not.toContain("buyer-a@example.test");
+      expect(serialized).not.toContain("buyer-c@example.test");
+      expect(serialized).not.toContain("checkout-secret-a");
+      expect(serialized).not.toContain("checkout-secret-c");
+      expect(serialized).not.toContain("secret-a");
+      expect(serialized).not.toContain("secret-b");
+      expect(serialized).not.toContain("secret-c");
+      expect(serialized).not.toContain("shop.example.test");
     });
   });
 
@@ -168,6 +451,7 @@ describe("<shopify-checkout>", () => {
               .mockImplementation(() => {});
 
             vi.spyOn(window, "getComputedStyle").mockReturnValue({
+              display: "none",
               getPropertyValue: (prop: string) => {
                 if (prop === "display") return "none";
                 return "";
@@ -191,6 +475,7 @@ describe("<shopify-checkout>", () => {
 
             vi.spyOn(window, "getComputedStyle").mockImplementation((el) => {
               return {
+                display: el === checkout ? "none" : "",
                 getPropertyValue: (prop: string) => {
                   if (el === checkout && prop === "display") return "none";
                   return "";
@@ -332,14 +617,17 @@ describe("<shopify-checkout>", () => {
             vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
             const closeEventSpy = vi.fn();
             checkout.addEventListener("close", closeEventSpy);
+            const errorEventSpy = vi.fn();
+            checkout.addEventListener("error", errorEventSpy);
 
             checkout.open();
             checkout.shadowRoot!.querySelector<HTMLButtonElement>("#overlay-retry-button")!.click();
 
             const dialog = checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
             expect(windowOpenSpy).toHaveBeenCalledTimes(2);
-            expect(dialog.dataset.state).toBeUndefined();
+            expect(dialog.dataset.state).not.toBe("blocked");
             expect(closeEventSpy).not.toHaveBeenCalled();
+            expect(errorEventSpy).not.toHaveBeenCalled();
           });
         });
 
@@ -464,6 +752,7 @@ describe("<shopify-checkout>", () => {
               .spyOn(HTMLDialogElement.prototype, "showModal")
               .mockImplementation(() => {});
             vi.spyOn(window, "getComputedStyle").mockReturnValue({
+              display: "none",
               getPropertyValue: (prop: string) => {
                 if (prop === "display") return "none";
                 return "";
@@ -536,6 +825,7 @@ describe("<shopify-checkout>", () => {
             const mockPopup = createMockWindow();
             vi.spyOn(window, "open").mockReturnValue(mockPopup);
             vi.spyOn(window, "getComputedStyle").mockReturnValue({
+              display: "block",
               getPropertyValue: (prop: string) => {
                 if (prop === "display") return "block";
                 return "";
@@ -757,6 +1047,123 @@ describe("<shopify-checkout>", () => {
           expect(event.defaultPrevented).toBe(true);
           expect(mockWindow.focus).toHaveBeenCalled();
         });
+
+        describe("when the buyer clicks the overlay behind the popup", () => {
+          it("brings the popup to the front from the scrim, its backdrop, and its text", () => {
+            const { checkout, mockWindow } = openWithRealOverlay();
+            const root = checkout.shadowRoot!;
+
+            click(root.querySelector("#overlay-background")!);
+            click(root.querySelector("#overlay")!);
+            click(root.querySelector('slot[name="overlay"] .overlay-content')!);
+
+            expect(mockWindow.focus).toHaveBeenCalledTimes(3);
+          });
+
+          it("leaves the overlay's own controls to act for themselves", () => {
+            const { checkout, mockWindow } = openWithRealOverlay();
+            const dialogCloseSpy = vi
+              .spyOn(HTMLDialogElement.prototype, "close")
+              .mockImplementation(() => {});
+            const root = checkout.shadowRoot!;
+
+            click(root.querySelector("#overlay-link")!);
+            expect(mockWindow.focus).toHaveBeenCalledOnce();
+
+            click(root.querySelector("#overlay-close-button svg")!);
+            expect(dialogCloseSpy).toHaveBeenCalled();
+            expect(mockWindow.focus).toHaveBeenCalledOnce();
+          });
+
+          it("leaves what a page slots into the overlay to the page, while the scrim around it refocuses", () => {
+            const customOverlay = document.createElement("div");
+            const message = document.createElement("p");
+            const editor = document.createElement("div");
+            editor.contentEditable = "true";
+            const link = document.createElement("a");
+            link.href = "#help";
+            customOverlay.append(message, editor, link);
+            const { checkout, mockWindow, dispatchSlotted } = openWithSlottedOverlay(customOverlay);
+
+            dispatchSlotted(message);
+            dispatchSlotted(editor);
+            dispatchSlotted(link);
+            expect(mockWindow.focus).not.toHaveBeenCalled();
+
+            click(checkout.shadowRoot!.querySelector("#overlay-background")!);
+            expect(mockWindow.focus).toHaveBeenCalledOnce();
+          });
+
+          it("leaves a drag from slotted content onto the scrim to the content, as when selecting its text", () => {
+            const message = document.createElement("p");
+            const { checkout, mockWindow, dispatchSlotted } = openWithSlottedOverlay(message);
+            const scrim = checkout.shadowRoot!.querySelector("#overlay-background")!;
+
+            // The browser sends the drag's click to the scrim, where it started and ended in common.
+            dispatchSlotted(message, "pointerdown");
+            click(scrim);
+            expect(mockWindow.focus).not.toHaveBeenCalled();
+
+            press(scrim);
+            click(scrim);
+            expect(mockWindow.focus).toHaveBeenCalledOnce();
+          });
+
+          it("leaves a drag from slotted content that stops its press to the content", () => {
+            const message = document.createElement("p");
+            const { checkout, mockWindow, dispatchSlotted } = openWithSlottedOverlay(message);
+            const root = checkout.shadowRoot!;
+            // The slot sits between the content and the dialog, so stopping the press here stands
+            // in for the content's own handler, which happy-dom doesn't run for slotted events.
+            root
+              .querySelector('slot[name="overlay"]')!
+              .addEventListener("pointerdown", (event) => event.stopPropagation());
+
+            dispatchSlotted(message, "pointerdown");
+            click(root.querySelector("#overlay-background")!);
+            expect(mockWindow.focus).not.toHaveBeenCalled();
+          });
+
+          it("neither refocuses nor closes when the buyer presses a button and slides off it", () => {
+            const { checkout, mockWindow } = openWithRealOverlay();
+            const dialogCloseSpy = vi
+              .spyOn(HTMLDialogElement.prototype, "close")
+              .mockImplementation(() => {});
+            const root = checkout.shadowRoot!;
+
+            press(root.querySelector("#overlay-close-button svg")!);
+            click(root.querySelector("#overlay-background")!);
+
+            expect(mockWindow.focus).not.toHaveBeenCalled();
+            expect(dialogCloseSpy).not.toHaveBeenCalled();
+          });
+
+          it("does nothing once the popup or the overlay has closed", () => {
+            const popupClosed = openWithRealOverlay();
+            (popupClosed.mockWindow as { closed: boolean }).closed = true;
+            click(popupClosed.checkout.shadowRoot!.querySelector("#overlay-background")!);
+            expect(popupClosed.mockWindow.focus).not.toHaveBeenCalled();
+
+            const overlayClosed = openWithRealOverlay();
+            overlayClosed.checkout.close();
+            click(overlayClosed.checkout.shadowRoot!.querySelector("#overlay-background")!);
+            expect(overlayClosed.mockWindow.focus).not.toHaveBeenCalled();
+          });
+
+          it("neither retries nor refocuses from a blocked overlay's scrim", () => {
+            const checkout = renderCheckout({ target: "popup" });
+            const windowOpenSpy = vi.spyOn(window, "open").mockReturnValue(null);
+            vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
+            checkout.open();
+            const dialog = checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
+
+            click(checkout.shadowRoot!.querySelector("#overlay-background")!);
+            click(dialog);
+
+            expect(windowOpenSpy).toHaveBeenCalledOnce();
+            expect(dialog.dataset.state).toBe("blocked");
+          });
+        });
       });
 
       describe("when the popup is dismissed externally", () => {
@@ -892,6 +1299,341 @@ describe("<shopify-checkout>", () => {
         expect(secondWindow.close).toHaveBeenCalledOnce();
       });
 
+      it("opens once for a page that opens checkout whenever the overlay takes focus", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const open = vi.spyOn(window, "open").mockImplementation(() => createMockWindow());
+        // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
+          function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+            checkout.open();
+          },
+        );
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(closed).toHaveBeenCalledOnce();
+        expect(overlayOf(checkout).open).toBe(true);
+      });
+
+      it("reports a checkout the overlay can't show, and lets go of it", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const popup = createMockWindow();
+        vi.spyOn(window, "open").mockReturnValue(popup);
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(() => {
+          throw new DOMException("The element is not connected.", "InvalidStateError");
+        });
+        const events: string[] = [];
+        for (const type of ["error", "blocked", "close"]) {
+          checkout.addEventListener(type, () => events.push(type));
+        }
+
+        checkout.open();
+        checkout.focus();
+
+        expect(events).toEqual(["error"]);
+        expect(popup.close).toHaveBeenCalledOnce();
+        expect(popup.focus).not.toHaveBeenCalled();
+      });
+
+      it("keeps its named window for the checkout a focus listener opens at a new src", () => {
+        const checkout = renderCheckout();
+        // A named window, as `target="auto"` opens, is reused until it closes.
+        const named = createMockWindow();
+        const fresh = createMockWindow();
+        const open = vi
+          .spyOn(window, "open")
+          .mockImplementation(() => (vi.mocked(named.close).mock.calls.length > 0 ? fresh : named));
+        // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+        vi.spyOn(HTMLDialogElement.prototype, "showModal")
+          .mockImplementation(function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+          })
+          .mockImplementationOnce(function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+            checkout.src = "https://demostore.mock.shop/cart/43696905224214:2";
+            checkout.open();
+          });
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(open.mock.calls[1]![0]).toContain("43696905224214:2");
+        expect(named.close).not.toHaveBeenCalled();
+        expect(closed).toHaveBeenCalledOnce();
+        expect(overlayOf(checkout).open).toBe(true);
+        checkout.close();
+        expect(named.close).toHaveBeenCalledOnce();
+        expect(fresh.close).not.toHaveBeenCalled();
+      });
+
+      it("dispatches close for a checkout the page reopens as the overlay gives focus back", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const windows = [createMockWindow(), createMockWindow()] as const;
+        const open = vi.spyOn(window, "open");
+        for (const each of windows) open.mockReturnValueOnce(each);
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
+          function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+          },
+        );
+        checkout.open();
+        const overlay = overlayOf(checkout);
+        // Closing a modal gives focus back, which runs the page's focus listeners first.
+        overlay.addEventListener("close", () => checkout.open(), { once: true });
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.close();
+
+        expect(windows[0].close).toHaveBeenCalledOnce();
+        expect(closed).toHaveBeenCalledOnce();
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(overlay.open).toBe(true);
+      });
+
+      it("keeps the overlay up, and a window both use, as open() replaces a checkout", () => {
+        const checkout = renderCheckout();
+        // A named window, as `target="auto"` opens, is reused until it closes.
+        const named = createMockWindow();
+        vi.spyOn(window, "open").mockReturnValue(named);
+        const showModal = vi
+          .spyOn(HTMLDialogElement.prototype, "showModal")
+          .mockImplementation(function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+          });
+        const close = vi.spyOn(HTMLDialogElement.prototype, "close");
+        checkout.open();
+
+        checkout.open();
+
+        expect(window.open).toHaveBeenCalledTimes(2);
+        expect(named.close).not.toHaveBeenCalled();
+        expect(showModal).toHaveBeenCalledOnce();
+        expect(close).not.toHaveBeenCalled();
+      });
+
+      it("reports an error for a page that removes the element as open() replaces checkout", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const first = createMockWindow();
+        const open = vi.spyOn(window, "open").mockReturnValue(first);
+        checkout.open();
+        checkout.addEventListener("close", () => checkout.remove(), { once: true });
+        const events: string[] = [];
+        for (const type of ["error", "blocked", "close"]) {
+          checkout.addEventListener(type, () => events.push(type));
+        }
+
+        checkout.open();
+
+        expect(open).toHaveBeenCalledOnce();
+        expect(first.close).toHaveBeenCalledOnce();
+        expect(events).toEqual(["close", "error"]);
+      });
+
+      it("reports an error, and opens nothing, for open() on an element off the page", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        checkout.remove();
+        const open = vi.spyOn(window, "open");
+        const error = vi.fn();
+        checkout.addEventListener("error", error);
+
+        checkout.open();
+
+        expect(open).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalledOnce();
+      });
+
+      it("opens the src that a close listener sets as open() replaces checkout", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const first = createMockWindow();
+        const open = vi
+          .spyOn(window, "open")
+          .mockReturnValueOnce(first)
+          .mockReturnValueOnce(createMockWindow());
+        checkout.open();
+        const next = new URL(checkout.getAttribute("src")!);
+        next.searchParams.set("cart", "next");
+        checkout.addEventListener("close", () => checkout.setAttribute("src", next.href), {
+          once: true,
+        });
+
+        checkout.open();
+
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(String(open.mock.calls[1]![0])).toContain("cart=next");
+        expect(first.close).toHaveBeenCalledOnce();
+      });
+
+      it("reports once for a close listener whose own open() can't open checkout", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const open = vi.spyOn(window, "open").mockReturnValue(createMockWindow());
+        checkout.open();
+        checkout.addEventListener(
+          "close",
+          () => {
+            checkout.remove();
+            checkout.open();
+          },
+          { once: true },
+        );
+        const error = vi.fn();
+        checkout.addEventListener("error", error);
+
+        checkout.open();
+
+        expect(open).toHaveBeenCalledOnce();
+        expect(error).toHaveBeenCalledOnce();
+      });
+
+      it("opens in the target that a close listener sets as open() replaces checkout", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const first = createMockWindow();
+        const open = vi.spyOn(window, "open").mockReturnValue(first);
+        checkout.open();
+        checkout.addEventListener("close", () => checkout.setAttribute("target", "auto"), {
+          once: true,
+        });
+
+        checkout.open();
+
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(open.mock.calls[1]![1]).toBe("auto");
+      });
+
+      it("keeps the checkout that a page focus listener opens as the overlay opens", () => {
+        vi.useFakeTimers();
+        const checkout = renderCheckout({ target: "popup" });
+        const first = createMockWindow();
+        const second = createMockWindow();
+        vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValueOnce(second);
+        openAgainAsTheOverlayOpens(checkout);
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        // The first closes, as it would for any other open(), and leaves the second up.
+        expect(first.close).toHaveBeenCalledOnce();
+        expect(closed).toHaveBeenCalledOnce();
+        Object.assign(first, { closed: true });
+        window.dispatchEvent(new Event("focus"));
+        vi.advanceTimersByTime(50);
+        vi.useRealTimers();
+        expect(overlayOf(checkout).open).toBe(true);
+        expect(closed).toHaveBeenCalledOnce();
+
+        checkout.close();
+
+        expect(second.close).toHaveBeenCalledOnce();
+        expect(overlayOf(checkout).open).toBe(false);
+        expect(closed).toHaveBeenCalledTimes(2);
+      });
+
+      it("keeps its named window for the checkout a focus listener reopens", () => {
+        const checkout = renderCheckout();
+        // A named window, as `target="auto"` opens, is reused until it closes.
+        const named = createMockWindow();
+        const fresh = createMockWindow();
+        vi.spyOn(window, "open").mockImplementation(() =>
+          vi.mocked(named.close).mock.calls.length > 0 ? fresh : named,
+        );
+        openAgainAsTheOverlayOpens(checkout);
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        expect(window.open).toHaveBeenCalledTimes(2);
+        expect(named.close).not.toHaveBeenCalled();
+        expect(closed).toHaveBeenCalledOnce();
+        expect(overlayOf(checkout).open).toBe(true);
+
+        checkout.close();
+
+        expect(named.close).toHaveBeenCalledOnce();
+        expect(fresh.close).not.toHaveBeenCalled();
+        expect(overlayOf(checkout).open).toBe(false);
+        expect(closed).toHaveBeenCalledTimes(2);
+      });
+
+      it("closes its first checkout when the page closes a blocked one it opens as the overlay opens", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const first = createMockWindow();
+        vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValueOnce(null);
+        openAgainAsTheOverlayOpens(checkout);
+        checkout.addEventListener("blocked", () => checkout.close());
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        expect(first.close).toHaveBeenCalledOnce();
+        // Each closes once: the first as the page opens the second, and the second as it's closed.
+        expect(closed).toHaveBeenCalledTimes(2);
+        expect(overlayOf(checkout).open).toBe(false);
+        checkout.focus();
+        expect(first.focus).not.toHaveBeenCalled();
+      });
+
+      it("doesn't report blocked once a focus listener closes it as the overlay opens", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        vi.spyOn(window, "open").mockReturnValue(null);
+        // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+          function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+            checkout.close();
+          },
+        );
+        const blocked = vi.fn();
+        checkout.addEventListener("blocked", blocked);
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        expect(closed).toHaveBeenCalledOnce();
+        expect(blocked).not.toHaveBeenCalled();
+      });
+
+      it("keeps the checkout that a close listener opens as open() replaces a checkout", () => {
+        const checkout = renderCheckout({ target: "popup" });
+        const windows = [createMockWindow(), createMockWindow(), createMockWindow()] as const;
+        const open = vi.spyOn(window, "open");
+        for (const each of windows) open.mockReturnValueOnce(each);
+        vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
+          function (this: HTMLDialogElement) {
+            this.setAttribute("open", "");
+          },
+        );
+        checkout.open();
+        checkout.addEventListener("close", () => checkout.open(), { once: true });
+        const closed = vi.fn();
+        checkout.addEventListener("close", closed);
+
+        checkout.open();
+
+        expect(windows[0].close).toHaveBeenCalledOnce();
+        // The page's open() came last, so open() leaves its checkout be.
+        expect(open).toHaveBeenCalledTimes(2);
+        expect(windows[1].close).not.toHaveBeenCalled();
+        expect(closed).toHaveBeenCalledOnce();
+        expect(overlayOf(checkout).open).toBe(true);
+
+        checkout.close();
+
+        expect(windows[1].close).toHaveBeenCalledOnce();
+        expect(windows[2].close).not.toHaveBeenCalled();
+        expect(overlayOf(checkout).open).toBe(false);
+        expect(closed).toHaveBeenCalledTimes(2);
+      });
+
       describe('when target="popup", "auto", or undefined', () => {
         it("dispatches close event when popup is closed", () => {
           POPUP_TARGETS.forEach((target) => {
@@ -930,6 +1672,7 @@ describe("<shopify-checkout>", () => {
             const checkout = renderCheckout({ target });
             vi.spyOn(window, "open").mockReturnValue(null);
             vi.spyOn(window, "getComputedStyle").mockReturnValue({
+              display: "none",
               getPropertyValue: (prop: string) => {
                 if (prop === "display") return "none";
                 return "";
@@ -951,6 +1694,7 @@ describe("<shopify-checkout>", () => {
             const mockPopup = createMockWindow();
             vi.spyOn(window, "open").mockReturnValue(mockPopup);
             vi.spyOn(window, "getComputedStyle").mockReturnValue({
+              display: "block",
               getPropertyValue: (prop: string) => {
                 if (prop === "display") return "block";
                 return "";
@@ -1025,6 +1769,88 @@ function mockWindowSize(width = 1200, height = 800) {
   });
   Object.defineProperty(screen, "width", { value: width, writable: true });
   Object.defineProperty(screen, "height", { value: height, writable: true });
+}
+
+function click(target: Element) {
+  target.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+}
+
+function press(target: Element) {
+  target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+}
+
+/**
+ * Opens checkout in a popup with `content` slotted into its overlay. happy-dom doesn't route a
+ * slotted node's events through its slot, as browsers do, so `dispatchSlotted` dispatches at the
+ * slot with the path a browser reports for an event on the slotted node.
+ */
+function openWithSlottedOverlay(content: Element) {
+  const checkout = renderCheckout({ target: "popup" });
+  content.slot = "overlay";
+  checkout.append(content);
+  const mockWindow = createMockWindow();
+  vi.spyOn(window, "open").mockReturnValue(mockWindow);
+  vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(() => {});
+  checkout.open();
+  const slot = checkout.shadowRoot!.querySelector('slot[name="overlay"]')!;
+  const dispatchSlotted = (node: Node, type = "click") => {
+    const event = new MouseEvent(type, { bubbles: true, composed: true });
+    const path = event.composedPath.bind(event);
+    const slotted: EventTarget[] = [];
+    for (let at: Node | null = node; at && at !== checkout; at = at.parentNode) slotted.push(at);
+    Object.defineProperty(event, "composedPath", { value: () => [...slotted, ...path()] });
+    slot.dispatchEvent(event);
+  };
+  return { checkout, mockWindow, dispatchSlotted };
+}
+
+const overlayOf = (checkout: HTMLElement) =>
+  checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
+
+/** Showing a modal focuses it, which runs the page's focus listeners before it returns. */
+function openAgainAsTheOverlayOpens(checkout: ShopifyCheckout) {
+  vi.spyOn(HTMLDialogElement.prototype, "showModal")
+    .mockImplementation(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    })
+    .mockImplementationOnce(function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+      checkout.open();
+    });
+}
+
+function sendProtocolMessage(
+  source: Window,
+  src: string,
+  method: string,
+  params: Record<string, unknown>,
+  id?: string,
+) {
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      source,
+      origin: new URL(src).origin,
+      data: {
+        jsonrpc: "2.0",
+        ...(id === undefined ? {} : { id }),
+        method,
+        params,
+      },
+    }),
+  );
+}
+
+function makeCheckoutPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    ucp: { version: EMBED_PROTOCOL_VERSION, payment_handlers: {} },
+    id: "checkout-a",
+    currency: "USD",
+    line_items: [],
+    totals: [],
+    status: "incomplete",
+    links: [],
+    ...overrides,
+  };
 }
 
 function createMockWindow() {

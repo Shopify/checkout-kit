@@ -1,3 +1,5 @@
+import { classifyTerminalError } from "@shopify/checkout-kit-core/checkout/models/error";
+import type { TelemetryErrorReason } from "@shopify/checkout-kit-core/checkout/telemetry";
 import {
   EmbeddedCheckoutProtocol,
   INVALID_PARAMS_CODE,
@@ -45,18 +47,14 @@ export interface UniversalCheckoutResourceNotification {
   readonly checkout: UniversalCheckoutSnapshot;
 }
 
-interface UniversalCheckoutErrorNotificationBase {
+export interface UniversalCheckoutErrorNotification {
   readonly kind: "error";
   readonly context: UniversalCheckoutErrorContext;
   readonly scope: "resource" | "session";
   readonly checkout?: UniversalCheckoutSnapshot;
+  readonly error: UniversalCheckoutFailure;
+  readonly reason: TelemetryErrorReason;
 }
-
-export type UniversalCheckoutErrorNotification = UniversalCheckoutErrorNotificationBase &
-  (
-    | { readonly source: "protocol"; readonly error: ErrorResponse }
-    | { readonly source: "kit"; readonly failure: UniversalCheckoutFailure }
-  );
 
 export type UniversalCheckoutNotification =
   | UniversalCheckoutResourceNotification
@@ -225,11 +223,10 @@ export function parseUniversalCheckoutProtocolBatch(
         const checkout = optionalErrorCheckout(params);
         notifications.push({
           kind: "error",
-          source: "protocol",
           scope,
           context,
           ...(checkout !== undefined && { checkout }),
-          error,
+          ...classifyTerminalError(error),
         });
       } catch (error) {
         const failure = decodeFailure(error);
@@ -239,13 +236,10 @@ export function parseUniversalCheckoutProtocolBatch(
         // session-wide failure; that path returned above.
         notifications.push({
           kind: "error",
-          source: "kit",
           scope,
           context,
-          failure: Object.freeze({
-            code: "sdk_error",
-            message: "Checkout sent an invalid terminal error.",
-          }),
+          error: { code: "sdk_error", message: "Checkout sent an invalid terminal error." },
+          reason: "unknown",
         });
       }
       return;

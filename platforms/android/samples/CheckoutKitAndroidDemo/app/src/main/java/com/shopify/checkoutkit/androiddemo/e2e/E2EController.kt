@@ -14,6 +14,8 @@ interface E2ECommandTarget {
 
     suspend fun showCart()
 
+    suspend fun presentCheckout(url: String)
+
     suspend fun report(failure: String)
 }
 
@@ -48,6 +50,7 @@ class E2EController(private val target: E2ECommandTarget) {
                 is E2EControlLink.Reset -> target.resetCart()
                 is E2EControlLink.Cart -> seedCart(link)
                 is E2EControlLink.SignIn -> throw UnsupportedOperationException("signIn is not implemented yet")
+                is E2EControlLink.StandIn -> target.presentCheckout(link.url)
             }
         } catch (error: Exception) {
             target.report(message(error))

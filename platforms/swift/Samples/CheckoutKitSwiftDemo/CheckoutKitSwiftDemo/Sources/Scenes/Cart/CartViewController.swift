@@ -331,7 +331,7 @@ class CartViewController: UIViewController, UITableViewDelegate, UITableViewData
             self.checkoutButton.isEnabled = false
             self.setupCheckoutButtonContent()
 
-            _Concurrency.Task {
+            _ = _Concurrency.Task {
                 let cart = try await CartManager.shared.performCartLinesUpdate(id: node.id, quantity: quantity)
 
                 cell.showLoading(false)

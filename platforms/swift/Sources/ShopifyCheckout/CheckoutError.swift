@@ -1,4 +1,5 @@
 #if !COCOAPODS
+    import CheckoutKitTelemetry
     import EmbeddedCheckoutProtocol
 #endif
 import Foundation
@@ -106,30 +107,25 @@ extension CheckoutError {
         CheckoutError(code: .unknown, message: message, underlyingError: underlyingError)
     }
 
-    internal static func terminalProtocol(error: EmbeddedCheckoutProtocol.ErrorResponse) -> CheckoutError {
+    internal static func terminalProtocol(error: EmbeddedCheckoutProtocol.ErrorResponse) -> (CheckoutError, TelemetryErrorReason) {
         let representative = error.messages.first {
             $0.type == .error && $0.severity == .unrecoverable
         }
 
-        return CheckoutError(
-            code: representative?.code.checkoutErrorCode ?? .unknown,
+        let metricMessage = representative ?? error.messages.first { $0.type == .error }
+        let (code, telemetryReason): (CheckoutErrorCode, TelemetryErrorReason) = switch metricMessage?.code?.lowercased() {
+        case "storefront_password_required": (.storefrontPasswordRequired, .storefrontPasswordRequired)
+        case "customer_account_required": (.customerAccountRequired, .customerAccountRequired)
+        case "cart_expired": (.cartExpired, .cartExpired)
+        case "cart_completed": (.cartCompleted, .cartCompleted)
+        case "invalid_cart": (.invalidCart, .invalidCart)
+        case "unrecoverable_failure": (.unknown, .unrecoverableFailure)
+        default: (.unknown, .unknown)
+        }
+        let failure = CheckoutError(
+            code: representative == nil ? .unknown : code,
             message: representative?.content ?? "Embedded checkout reported a terminal error."
         )
-    }
-}
-
-extension String? {
-    fileprivate var checkoutErrorCode: CheckoutErrorCode {
-        // This is intentionally an allowlist rather than CheckoutErrorCode(rawValue:). Only
-        // Checkout-originated recovery codes are mapped from terminal ECP messages; transport
-        // and SDK codes are assigned by Checkout Kit, so web-asserted values map to unknown.
-        switch self?.lowercased() {
-        case "storefront_password_required": .storefrontPasswordRequired
-        case "customer_account_required": .customerAccountRequired
-        case "cart_expired": .cartExpired
-        case "cart_completed": .cartCompleted
-        case "invalid_cart": .invalidCart
-        default: .unknown
-        }
+        return (failure, telemetryReason)
     }
 }

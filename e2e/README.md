@@ -2,7 +2,8 @@
 
 The web platform has a
 [Playwright browser suite](../platforms/web/test/e2e/README.md) against the built
-package with synthetic checkout fixtures. Run it with `dev web e2e`; it needs no
+package with synthetic checkout fixtures. Build with `pnpm --dir platforms/web build`, then run
+`pnpm --dir platforms/web/test/e2e test`; it needs no
 storefront configuration. The sections below describe the native Maestro suites.
 
 This directory contains Maestro end-to-end flows and configuration for Checkout
@@ -21,11 +22,18 @@ tab, and per-attempt diagnostics. See [Bitrise setup](BITRISE.md).
 For a failed run, follow the [failure triage runbook](RUNBOOK.md#failure-triage)
 to inspect device and driver logs alongside the failed assertion.
 
+The [coverage map](COVERAGE.md) lists the kit behaviours these suites and the Web
+browser suite must cover on each platform, and which test covers each one today.
+Update it when you add, remove or retarget a test.
+
 ## Encrypted environments
 
-`dev up` generates `.env` and `e2e/.env` from `config/secrets`.
+`scripts/generate_env_files` generates `.env` and `e2e/.env` from `config/secrets`
+for contributors with access to the encryption keys. For unencrypted local
+setup, copy `.env.example` to `.env`, fill in your storefront values and run
+`scripts/setup_storefront_env` from the repository root.
 
-Use `dev secrets edit demo` or `dev secrets edit e2e` for shared changes, and
+Use `scripts/secrets_edit edit demo` or `scripts/secrets_edit edit e2e` for shared changes, and
 `.env.local` for gitignored sample-app overrides. Run `./scripts/ejson_lint`
 before committing encrypted configuration changes.
 
@@ -34,9 +42,32 @@ already generated for the sample app.
 
 ## Run locally
 
-Run `dev up` first to provision the local toolchain, including the pinned Maestro
-version. The runners resolve that version through `scripts/maestro_bin`, so a
-separate Maestro installation is not needed.
+Install the platform toolchains listed in the [contributing guide](../.github/CONTRIBUTING.md)
+and configure the sample with `scripts/setup_storefront_env`. Put `fzf` on
+`PATH` for interactive selection, and `xcbeautify` on `PATH` for Swift E2E
+builds (the Swift build output is always piped through it). Install these via
+your trusted platform package manager before running the native suites.
+
+Provision the exact Maestro release named in `e2e/.maestro-version` through a
+trusted, integrity-verified distribution process before running native tests.
+This repository does not provide an integrity-verified public installer; a
+version pin alone does not authenticate downloaded contents. Do not execute an
+unchecked remote installer as a setup shortcut.
+
+The runners use `e2e/scripts/maestro_bin`, not `maestro` from `PATH`. The complete
+trusted distribution must have its executable at
+`$MAESTRO_VERSIONS_ROOT/<version>/bin/maestro`, with its supporting files intact.
+`MAESTRO_VERSIONS_ROOT` defaults to `$HOME/.maestro-versions`. After provisioning,
+verify the resolver and reported version from the repository root:
+
+```sh
+version="$(tr -d '[:space:]' < e2e/.maestro-version)"
+maestro="$(./e2e/scripts/maestro_bin)"
+test "$("$maestro" --version | tr -d '[:space:]')" = "$version"
+```
+
+This check performs no download or installation. It verifies location and
+reported version only, not binary provenance; it assumes trusted provisioning.
 
 Local and Bitrise runs read `.maestro-version`. The optional BrowserStack
 pipeline reads `.browserstack-maestro-version`, so its supported versions do
@@ -49,10 +80,10 @@ on. Then run the matching command from the repo root.
 
 | Target | Command |
 |---|---|
-| Swift iOS | `dev swift e2e` |
-| Kotlin Android | `dev android e2e` |
-| React Native iOS | `dev rn e2e ios` |
-| React Native Android | `dev rn e2e android` |
+| Swift iOS | `./e2e/scripts/run_local_e2e swift-ios` |
+| Kotlin Android | `./e2e/scripts/run_local_e2e kotlin-android` |
+| React Native iOS | `./e2e/scripts/run_local_e2e react-native-ios` |
+| React Native Android | `./e2e/scripts/run_local_e2e react-native-android` |
 
 Each command runs the tests enabled for its application in `config/matrix.yml`.
 With no selectors, an interactive terminal opens an `fzf` picker for all enabled
@@ -60,10 +91,10 @@ tests, tag groups, or exact files. A noninteractive run selects all enabled test
 Explicit tags or positional YAML files bypass the picker:
 
 ```bash
-dev swift e2e --tags checkout-presentation
-dev rn e2e ios tests/shared/checkout-present-and-close.yaml
-dev android e2e launch-smoke
-dev swift e2e launch-smoke --tags preload
+./e2e/scripts/run_local_e2e swift-ios --tags checkout-presentation
+./e2e/scripts/run_local_e2e react-native-ios tests/shared/checkout-present-and-close.yaml
+./e2e/scripts/run_local_e2e kotlin-android launch-smoke
+./e2e/scripts/run_local_e2e swift-ios launch-smoke --tags preload
 ```
 
 Tag lists match **any** listed tag, including secondary tags such as `smoke` and
@@ -88,10 +119,10 @@ not booted or not attached, the command stops before it builds and names the ID.
 opens:
 
 ```bash
-dev swift e2e --device 00000000-0000-0000-0000-000000000000 --tags preload
-dev android e2e --device emulator-5556 launch-smoke
-dev rn e2e ios --device 00000000-0000-0000-0000-000000000000
-dev rn e2e android --device emulator-5556 --tags launch
+./e2e/scripts/run_local_e2e swift-ios --device 00000000-0000-0000-0000-000000000000 --tags preload
+./e2e/scripts/run_local_e2e kotlin-android --device emulator-5556 launch-smoke
+./e2e/scripts/run_local_e2e react-native-ios --device 00000000-0000-0000-0000-000000000000
+./e2e/scripts/run_local_e2e react-native-android --device emulator-5556 --tags launch
 ```
 
 ### Tags
@@ -100,16 +131,18 @@ Every test declares tags from this taxonomy.
 
 | Group | Tags | Rule |
 |---|---|---|
-| Coverage | `launch`, `cart`, `checkout-presentation`, `checkout-completion`, `buyer-identity`, `account`, `preload` | Exactly one per test |
+| Coverage | `launch`, `cart`, `checkout-presentation`, `checkout-completion`, `buyer-identity`, `account`, `preload`, `handshake` | Exactly one per test |
 | Cost tier | `smoke`, `full` | Exactly one per test |
+| Stand-in | `stand-in` | On every test that opens the [stand-in checkout](#the-stand-in-checkout) |
 | Quarantine | `flaky`, `wip` | Excluded by default, in `config.yaml` |
 
 A coverage tag names the primary behavior whose regression the test detects,
 not every application surface the flow happens to traverse.
 
 Every command calls `scripts/run_local_e2e`, which selects the device, builds
-and installs the target, and then calls `scripts/run_maestro`. React Native targets
-also start Metro if needed. All four need the standard storefront `.env` setup,
+and installs the target, and then calls `scripts/run_maestro`. React Native Android
+starts Metro if needed. React Native iOS uses a Release SwiftPM build with bundled
+JavaScript and does not start Metro. All four need the standard storefront `.env` setup,
 but the flows seed their own carts through the control link, so no manual cart
 setup is required.
 
@@ -126,13 +159,83 @@ The samples share one command channel: a deep link on the app's own scheme.
 
 The scheme equals the app id on all four targets, so `scripts/run_maestro` derives
 `E2E_CONTROL_LINK` rather than taking it as an argument. Commands are `reset`,
-`cart` and `signIn`. Each sample parses the link in its own E2E folder and runs the
-command through one `E2EController`, so sample code that merchants read holds a
-single hook.
+`cart`, `signIn` and `standIn`. Each sample parses the link in its own E2E folder and
+runs the command through one `E2EController`, so sample code that merchants read holds
+a single hook.
+
+`standIn?scenario=<steps>&port=<port>` presents checkout at the
+[stand-in checkout](#the-stand-in-checkout),
+`https://localhost:<port>/checkout?scenario=<steps>`. Both parameters are optional:
+`scenario` defaults to `ready` and `port` to 8456. The Swift and Kotlin samples support
+it so far.
 
 The link goes to an app that already runs. A stopped app would need a second entry
 point on every platform, because iOS delivers a cold-start URL through the scene
 connection options and Android through the launch intent.
+
+### The stand-in checkout
+
+To test the kit rather than checkout, a test can present a checkout page that we
+control. `stand-in/checkout.html` speaks the Embedded Checkout Protocol to the native
+SDKs the way checkout does: it posts JSON-RPC strings to the
+`EmbeddedCheckoutProtocolConsumer` object that the SDK injects, and reads the SDK's
+answers from `window.EmbeddedCheckoutProtocol.postMessage`. It uses the synthetic
+checkout data of the Web suite's `synthetic-checkout.html`.
+
+On load the page sends `ec.ready` and shows `stand-in-ready-answered` once the kit
+answers it with a success status. Then it runs the steps that `scenario` names, in
+order:
+
+| Step | What the page does |
+|---|---|
+| `ready` | Nothing after the handshake |
+| `start` | Sends `ec.start` |
+| `change` | Sends `ec.line_items.change` with a quantity of 2 |
+| `complete` | Sends `ec.complete` with an order |
+| `error` | Sends an unrecoverable `ec.error` |
+| `openLink` | Sends `ec.window.open_request` and shows the kit's answer |
+
+Every step also has a button on the page, labelled `stand-in-<step>`, so a test can
+tap it at any point. A test opens the page with `flows/stand-in/present.yaml`, which
+takes `E2E_STAND_IN_SCENARIO`, and carries the `stand-in` tag:
+
+```yaml
+tags:
+  - handshake
+  - smoke
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start,complete
+```
+
+Assert what the kit did with a message through the sample app's markers. The page's
+own markers, listed under [Shared app contract](#shared-app-contract), report only what
+the page received from the kit, such as its answer to the handshake.
+
+To add a scenario, add a step to `scenarios` in `stand-in/checkout.html` and a row to
+the table above. The page builds the step's button from the same entry. Step names
+keep to letters, digits, `-` and `_`, because the control link accepts only those.
+
+`scripts/run_local_e2e`, and with it every Bitrise E2E workflow, serves the page
+when a selected test carries the `stand-in` tag. Both SDKs load only HTTPS checkout
+URLs, so `scripts/stand_in_checkout` makes a certificate authority and a localhost
+certificate for the run, and starts `stand-in/server.mjs` with Node:
+
+- An iOS simulator trusts the authority through `xcrun simctl keychain add-root-cert`.
+- An Android emulator takes it into its user certificate store, which needs
+  `adb root`, so use an emulator image without Google Play. The Kotlin sample's debug
+  build trusts user certificates. `adb reverse` forwards the port.
+
+Set `E2E_STAND_IN_PORT` to run two targets at once, because every iOS simulator
+shares the host's loopback interface. BrowserStack's real devices cannot reach the
+page, so its runs exclude the `stand-in` tag. To try the page by hand, run
+`e2e/scripts/stand_in_checkout ios <udid>` or
+`e2e/scripts/stand_in_checkout android <serial>`, and open `<app_id>://e2e/standIn`
+on the device.
 
 ## Matrix
 
@@ -198,6 +301,10 @@ ruby e2e/scripts/e2e_matrix_to_browserstack_run_plan count
   already carries the contact and the delivery address.
 - `tests/shared/checkout-guest.yaml` orders from an empty identity, so checkout
   asks for the contact and the delivery address as well as the payment.
+- `tests/shared/stand-in-handshake.yaml` presents the stand-in checkout, checks that the
+  kit answered its ready handshake, closes it, and asserts dismissal.
+- `stand-in/` holds the stand-in checkout page and its HTTPS server, and
+  `scripts/stand_in_checkout` serves them to one simulator or emulator.
 - `scripts/run_local_e2e` builds and installs any of the four local targets.
 - `scripts/run_maestro` is their single Maestro invocation. It holds the
   environment contract and target-specific test-file selection in one place.
@@ -221,6 +328,17 @@ these markers:
 |---|---|
 | `checkout-kit-sample-ready` | the app finished launching |
 | `cart-checkout-ready` | the cart holds at least one line |
+
+The stand-in checkout shows these markers as text on its page:
+
+| Marker | Appears when |
+|---|---|
+| `stand-in-ready-answered` | the kit answered `ec.ready` with a success status |
+| `stand-in-ready-failed` | the kit answered `ec.ready` with an error |
+| `stand-in-no-kit` | the page found no SDK message handler |
+| `stand-in-sent-<method>` | the page sent the notification `<method>`, such as `stand-in-sent-ec.start` |
+| `stand-in-open-link-<status>` | the kit answered `ec.window.open_request` with this `ucp.status` |
+| `stand-in-unknown-scenario-<step>` | `scenario` named a step the page does not have |
 
 `cart-checkout-ready` is the assertion for the whole control link path. It appears
 only after the app parsed the link, resolved a variant, created a cart, added the

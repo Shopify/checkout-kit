@@ -1,5 +1,4 @@
-import type { ErrorResponse } from "@shopify/checkout-kit-core/checkout/types";
-import { toCheckoutError } from "@shopify/checkout-kit-core/checkout/models/error";
+import type { TelemetryErrorReason } from "@shopify/checkout-kit-core/checkout/telemetry";
 import type { ShopPayNotification, ShopPayResourceEventType } from "./protocol";
 import type {
   ShopPayErrorEventDetail,
@@ -27,7 +26,7 @@ export interface ShopPayReduction {
   /** Contiguous lifecycle groups, kept in wire order. */
   readonly events: readonly ShopPayLifecycleEvent[];
   /** Accepted ec.error members, independent of public event grouping. */
-  readonly acceptedTerminalErrors: number;
+  readonly acceptedTerminalReasons: readonly TelemetryErrorReason[];
 }
 
 /**
@@ -65,7 +64,7 @@ export class ShopPayReducer {
     // so a completion group needs at least one completed shop.
     const completionRevisions = new Set<number>();
     let sawSessionError = false;
-    let acceptedTerminalErrors = 0;
+    const acceptedTerminalReasons: TelemetryErrorReason[] = [];
 
     const append = (
       type: ShopPayLifecycleEvent["type"],
@@ -174,8 +173,7 @@ export class ShopPayReducer {
       }
 
       const { context } = notification;
-      const failure =
-        notification.source === "kit" ? notification.failure : mapProtocolError(notification.error);
+      const failure = Object.freeze(notification.error);
       const entry = Object.freeze({
         context: Object.freeze({ ...context }),
         ...(notification.checkout !== undefined && { checkout: notification.checkout }),
@@ -204,7 +202,7 @@ export class ShopPayReducer {
       } else {
         sawSessionError = true;
       }
-      acceptedTerminalErrors += 1;
+      acceptedTerminalReasons.push(notification.reason);
       append("error", context.revision, entry);
     }
 
@@ -224,7 +222,7 @@ export class ShopPayReducer {
                 detail: Object.freeze(group.entries) as ShopPayResourceEventDetail,
               },
         ),
-      acceptedTerminalErrors,
+      acceptedTerminalReasons,
     };
   }
 
@@ -259,10 +257,6 @@ export class ShopPayReducer {
     if (revision < lastRevision) return false;
     return true;
   }
-}
-
-export function mapProtocolError(error: ErrorResponse): ShopPayFailure {
-  return Object.freeze(toCheckoutError(error));
 }
 
 /** Structural equality compares public fields, excluding transport metadata. */

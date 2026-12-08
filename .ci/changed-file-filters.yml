@@ -10,6 +10,19 @@ swift:
   - 'ShopifyCheckoutKit.podspec'
   - *exclude-markdown
   - *exclude-docs-directory
+swiftLint:
+  - '.swiftlint.yml'
+  - 'scripts/swift_mint'
+  - 'scripts/check_xcodebuild_package_resolution'
+  - 'scripts/check-swift-dependencies.mjs'
+  - '.github/workflows/swift-lint.yml'
+  - '.github/actions/setup-mint/**'
+  - *exclude-markdown
+  - *exclude-docs-directory
+swiftPodspec:
+  - '.github/workflows/swift-lint.yml'
+swiftApi:
+  - '.github/workflows/breaking-changes.yml'
 reactNative:
   - 'platforms/react-native/**'
   - *exclude-markdown
@@ -30,6 +43,8 @@ reactNativeAndroid:
 # scripts/lint_swift checks, the lint configuration, the lint scripts, and the
 # shared scripts and Mint pins that lint_swift runs.
 reactNativeSwift:
+  - '.github/workflows/rn-lint.yml'
+  - '.github/actions/setup-mint/**'
   - 'platforms/react-native/ios/**'
   - 'platforms/react-native/sample/ios/**'
   - 'platforms/react-native/test/rct-integration-app/**'
@@ -56,6 +71,11 @@ protocol:
   - 'protocols/universal-commerce-protocol/embedded-checkout-protocol/**'
   - *exclude-markdown
   - *exclude-docs-directory
+protocolCompat:
+  - '.github/workflows/protocol-test.yml'
+  - '.github/actions/setup/**'
+  - *exclude-markdown
+  - *exclude-docs-directory
 # Protocol files outside language bindings can change every language binding,
 # including shared code-generation tooling. Language bindings are matched separately.
 protocolShared:
@@ -75,6 +95,11 @@ protocolKotlin:
   - 'protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/**'
   - *exclude-markdown
   - *exclude-docs-directory
+# The Embedded Protocol has one binding, TypeScript, which only the Web SDK consumes.
+embeddedProtocol:
+  - 'protocols/universal-commerce-protocol/embedded-protocol/**'
+  - *exclude-markdown
+  - *exclude-docs-directory
 packageSwift:
   - 'Package.swift'
   - 'Package.resolved'
@@ -91,6 +116,7 @@ ciFilters:
 # decide which macOS jobs run, so a change to one has to rerun them all, while a Maestro
 # flow edit under e2e/ must not.
 iosCiConfig:
+  - '.github/workflows/ci.yml'
   - 'e2e/bitrise.yml'
   - 'e2e/config/ios_ci.yml'
   - 'e2e/lib/ios_ci_run_plan.rb'

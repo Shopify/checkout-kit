@@ -42,3 +42,41 @@ jobs:
       - packageSwift
       - ciFilters
       - iosCiConfig
+  - id: swift-lint
+    changed_files_filters:
+      - swift
+      - swiftLint
+      - protocolSwift
+      - protocolShared
+      - packageSwift
+      - ciFilters
+      - iosCiConfig
+  - id: swift-podspec
+    changed_files_filters:
+      - swift
+      - swiftPodspec
+      - protocolSwift
+      - protocolShared
+      - packageSwift
+      - ciFilters
+      - iosCiConfig
+  - id: react-native-swift-lint
+    changed_files_filters:
+      - reactNativeSwift
+      - ciFilters
+      - iosCiConfig
+  - id: swift-api
+    changed_files_filters:
+      - swift
+      - swiftApi
+      - protocolSwift
+      - protocolShared
+      - packageSwift
+      - ciFilters
+      - iosCiConfig
+  - id: protocol-compat
+    changed_files_filters:
+      - protocol
+      - protocolCompat
+      - ciFilters
+      - iosCiConfig

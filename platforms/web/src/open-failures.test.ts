@@ -61,6 +61,57 @@ describe.each(["shopify-checkout", "shopify-universal-checkout", "shop-pay"] as 
       },
     );
 
+    it("reports an invalid src on an element that isn't on the page", () => {
+      const checkout = render("not-a-url");
+      checkout.remove();
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const errors: unknown[] = [];
+      checkout.addEventListener("error", (event: Event) => errors.push(failure(event)));
+
+      checkout.open();
+
+      expect(errors).toEqual([{ code: "sdk_error", message: "Checkout URL is invalid." }]);
+    });
+
+    it("reports an invalid src from a close listener once the checkout it replaced closes", () => {
+      const checkout = render();
+      const first = popup();
+      vi.spyOn(window, "open").mockReturnValue(first);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      checkout.open();
+      checkout.addEventListener("close", () => checkout.setAttribute("src", "not-a-url"), {
+        once: true,
+      });
+      const closedWhenReported: boolean[] = [];
+      checkout.addEventListener("error", () =>
+        closedWhenReported.push(vi.mocked(first.close).mock.calls.length > 0),
+      );
+
+      checkout.open();
+
+      expect(closedWhenReported).toEqual([true]);
+    });
+
+    it("opens nothing more once a close listener's own open() can't open its window", () => {
+      const checkout = render();
+      const open = vi
+        .spyOn(window, "open")
+        .mockReturnValueOnce(popup())
+        .mockImplementationOnce(() => {
+          throw new Error("private browser diagnostic");
+        })
+        .mockReturnValue(popup());
+      checkout.open();
+      checkout.addEventListener("close", () => checkout.open(), { once: true });
+      const errors: unknown[] = [];
+      checkout.addEventListener("error", (event: Event) => errors.push(failure(event)));
+
+      checkout.open();
+
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(errors).toHaveLength(1);
+    });
+
     it("reports a throwing window open and permits a retry from its error listener", () => {
       const checkout = render();
       const nextWindow = popup();

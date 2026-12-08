@@ -33,10 +33,9 @@ jobs:
       swift: ${{ steps.platform.outputs.swift == 'true' || steps.platform.outputs.protocolSwift == 'true' || steps.platform.outputs.protocolShared == 'true' || steps.infra.outputs.swift == 'true' }}
       reactNative: ${{ steps.platform.outputs.reactNative == 'true' || steps.platform.outputs.protocolTypescript == 'true' || steps.platform.outputs.protocolShared == 'true' || steps.infra.outputs.reactNativeCommon == 'true' || steps.infra.outputs.reactNativeAndroid == 'true' }}
       reactNativeAndroid: ${{ steps.platform.outputs.reactNativeAndroid == 'true' || steps.platform.outputs.protocolTypescript == 'true' || steps.platform.outputs.protocolShared == 'true' || steps.infra.outputs.reactNativeCommon == 'true' || steps.infra.outputs.reactNativeAndroid == 'true' }}
-      reactNativeSwift: ${{ steps.platform.outputs.reactNativeSwift == 'true' || steps.infra.outputs.reactNativeSwift == 'true' }}
-      web: ${{ steps.platform.outputs.web == 'true' || steps.platform.outputs.telemetryContract == 'true' || steps.platform.outputs.protocolTypescript == 'true' || steps.platform.outputs.protocolShared == 'true' || steps.infra.outputs.web == 'true' }}
-      # compat/check.sh builds the Kotlin, Java, Swift, and TypeScript consumers, so every binding selects it.
+      web: ${{ steps.platform.outputs.web == 'true' || steps.platform.outputs.telemetryContract == 'true' || steps.platform.outputs.protocolTypescript == 'true' || steps.platform.outputs.protocolShared == 'true' || steps.platform.outputs.embeddedProtocol == 'true' || steps.infra.outputs.web == 'true' }}
       protocol: ${{ steps.platform.outputs.protocolTypescript == 'true' || steps.platform.outputs.protocolSwift == 'true' || steps.platform.outputs.protocolKotlin == 'true' || steps.platform.outputs.protocolShared == 'true' || steps.infra.outputs.protocol == 'true' }}
+      embeddedProtocol: ${{ steps.platform.outputs.embeddedProtocol == 'true' || steps.infra.outputs.embeddedProtocol == 'true' }}
       scripts: ${{ steps.infra.outputs.scripts == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,12 +90,6 @@ jobs:
             reactNativeAndroid:
               - '.github/workflows/rn-test-android.yml'
               - '.github/workflows/rn-build-android.yml'
-            # React Native Swift lint infra: gates SwiftLint and SwiftFormat.
-            reactNativeSwift:
-              - '.github/workflows/rn-lint.yml'
-              - '.github/actions/setup-mint/**'
-              - '.ci/changed-file-filters.yml'
-              - '.github/workflows/ci.yml'
             web:
               - '.github/actions/report-coverage/**'
               - 'scripts/report_coverage'
@@ -110,6 +103,11 @@ jobs:
               - 'scripts/report_coverage'
               - 'scripts/lib/coverage_report.rb'
               - '.github/workflows/protocol-test.yml'
+              - '.github/actions/setup/**'
+              - '.ci/changed-file-filters.yml'
+              - '.github/workflows/ci.yml'
+            embeddedProtocol:
+              - '.github/workflows/embedded-protocol-test.yml'
               - '.github/actions/setup/**'
               - '.ci/changed-file-filters.yml'
               - '.github/workflows/ci.yml'
@@ -191,10 +189,8 @@ jobs:
   rn-lint:
     name: React Native
     needs: changes
-    if: needs.changes.outputs.reactNative == 'true' || needs.changes.outputs.reactNativeSwift == 'true'
+    if: needs.changes.outputs.reactNative == 'true'
     uses: ./.github/workflows/rn-lint.yml
-    with:
-      swift: ${{ needs.changes.outputs.reactNativeSwift == 'true' }}
 
   web:
     name: Web
@@ -215,6 +211,12 @@ jobs:
       checks: write
       pull-requests: read
     uses: ./.github/workflows/protocol-test.yml
+
+  embedded-protocol-test:
+    name: Embedded Protocol
+    needs: changes
+    if: needs.changes.outputs.embeddedProtocol == 'true'
+    uses: ./.github/workflows/embedded-protocol-test.yml
 
   scripts-test:
     name: Scripts
@@ -271,12 +273,10 @@ jobs:
     name: Breaking Changes
     needs: changes
     if: |
-      needs.changes.outputs.swift == 'true' ||
       needs.changes.outputs.android == 'true' ||
       needs.changes.outputs.reactNative == 'true'
     uses: ./.github/workflows/breaking-changes.yml
     with:
-      swift: ${{ needs.changes.outputs.swift }}
       android: ${{ needs.changes.outputs.android }}
       react-native: ${{ needs.changes.outputs.reactNative }}
 
@@ -297,6 +297,7 @@ jobs:
       - rn-lint
       - web
       - protocol-test
+      - embedded-protocol-test
       - scripts-test
       - changesets
       - breaking-changes

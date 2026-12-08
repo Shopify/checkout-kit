@@ -10,6 +10,8 @@ enum E2EControlLinkError: LocalizedError, Equatable, Hashable {
     case invalidProductIndex
     case invalidBuyerIdentityMode
     case blankEmail
+    case invalidScenario
+    case invalidPort
 
     var errorDescription: String? {
         switch self {
@@ -31,6 +33,10 @@ enum E2EControlLinkError: LocalizedError, Equatable, Hashable {
             return "buyerIdentityMode must be guest, hardcoded, or customerAccount"
         case .blankEmail:
             return "email must not be blank"
+        case .invalidScenario:
+            return "scenario must be comma separated letters, digits, - or _"
+        case .invalidPort:
+            return "port must be an integer from 1024 to 65535"
         }
     }
 }
@@ -39,12 +45,27 @@ enum E2EControlLink: Equatable {
     case reset
     case cart(CartCommand)
     case signIn(email: String?)
+    case standIn(StandInCommand)
 
     struct CartCommand: Equatable {
         var variantId: String?
         var productIndex: Int?
         var quantity: Int = 1
         var buyerIdentityMode: BuyerIdentityMode?
+    }
+
+    /// Presents the stand-in checkout that the E2E runner serves on this machine.
+    struct StandInCommand: Equatable {
+        static let defaultPort = 8456
+
+        var scenario = "ready"
+        var port = defaultPort
+
+        /// Always loopback: the runner forwards the port to the device, and the link must not
+        /// be able to point checkout anywhere else.
+        var url: URL {
+            URL(string: "https://localhost:\(port)/checkout?scenario=\(scenario)")!
+        }
     }
 
     static let host = "e2e"
@@ -55,6 +76,7 @@ enum E2EControlLink: Equatable {
     private static let resetParameters: Set<String> = []
     private static let cartParameters: Set<String> = ["variantId", "productIndex", "quantity", "buyerIdentityMode"]
     private static let signInParameters: Set<String> = ["email"]
+    private static let standInParameters: Set<String> = ["scenario", "port"]
 
     static func parse(_ url: String) throws -> E2EControlLink? {
         guard let separator = url.range(of: schemeSeparator) else {
@@ -81,6 +103,9 @@ enum E2EControlLink: Equatable {
         case "signIn":
             try rejectUnknownParameters("signIn", parameters, signInParameters)
             return try .signIn(email: signInEmail(from: parameters))
+        case "standIn":
+            try rejectUnknownParameters("standIn", parameters, standInParameters)
+            return try .standIn(standInCommand(from: parameters))
         default:
             throw E2EControlLinkError.unsupportedCommand
         }
@@ -174,6 +199,30 @@ enum E2EControlLink: Equatable {
         }
 
         return email
+    }
+
+    private static func standInCommand(from parameters: Parameters) throws -> StandInCommand {
+        var command = StandInCommand()
+
+        if let scenario = parameters.value("scenario") {
+            // The scenario goes into the stand-in URL unencoded, so it keeps to URL-safe names.
+            let isAllowed = { (character: Character) in
+                character.isASCII && (character.isLetter || character.isNumber || ",-_".contains(character))
+            }
+            guard !scenario.isEmpty, scenario.allSatisfy(isAllowed) else {
+                throw E2EControlLinkError.invalidScenario
+            }
+            command.scenario = scenario
+        }
+
+        if let parameter = parameters.value("port") {
+            guard let port = nonNegativeInteger(from: parameter), (1024 ... 65535).contains(port) else {
+                throw E2EControlLinkError.invalidPort
+            }
+            command.port = port
+        }
+
+        return command
     }
 
     private struct Parameters {

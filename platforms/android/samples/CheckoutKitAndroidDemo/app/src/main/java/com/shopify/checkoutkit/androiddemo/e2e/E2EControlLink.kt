@@ -27,6 +27,17 @@ sealed interface E2EControlLink {
 
     data class SignIn(val email: String? = null) : E2EControlLink
 
+    /** Presents the stand-in checkout that the E2E runner serves on this machine. */
+    data class StandIn(val scenario: String = "ready", val port: Int = DEFAULT_PORT) : E2EControlLink {
+        // Always loopback: the runner forwards the port to the device, and the link must not be
+        // able to point checkout anywhere else.
+        val url: String get() = "https://localhost:$port/checkout?scenario=$scenario"
+
+        companion object {
+            const val DEFAULT_PORT = 8456
+        }
+    }
+
     companion object {
         const val HOST = "e2e"
 
@@ -36,6 +47,11 @@ sealed interface E2EControlLink {
         private val RESET_PARAMETERS = emptySet<String>()
         private val CART_PARAMETERS = setOf("variantId", "productIndex", "quantity", "buyerIdentityMode")
         private val SIGN_IN_PARAMETERS = setOf("email")
+        private val STAND_IN_PARAMETERS = setOf("scenario", "port")
+
+        // The scenario goes into the stand-in URL unencoded, so it keeps to URL-safe names.
+        private val SCENARIO = Regex("[A-Za-z0-9,_-]+")
+        private val PORTS = 1024..65535
 
         // Malformed external control links are intentionally treated as non-control links.
         @Suppress("SwallowedException")
@@ -76,6 +92,12 @@ sealed interface E2EControlLink {
                     rejectUnknownParameters("signIn", parameters, SIGN_IN_PARAMETERS)
 
                     SignIn(email = signInEmail(parameters))
+                }
+
+                "standIn" -> {
+                    rejectUnknownParameters("standIn", parameters, STAND_IN_PARAMETERS)
+
+                    standIn(parameters)
                 }
 
                 else -> throw IllegalArgumentException("Unsupported e2e command")
@@ -142,6 +164,16 @@ sealed interface E2EControlLink {
             require(email.isNotEmpty()) { "email must not be blank" }
 
             return email
+        }
+
+        private fun standIn(parameters: Map<String, String>): StandIn {
+            val scenario = parameters["scenario"] ?: StandIn().scenario
+            val port = parameters["port"]?.let { it.toIntOrNull() ?: -1 } ?: StandIn.DEFAULT_PORT
+
+            require(SCENARIO.matches(scenario)) { "scenario must be comma separated letters, digits, - or _" }
+            require(port in PORTS) { "port must be an integer from 1024 to 65535" }
+
+            return StandIn(scenario = scenario, port = port)
         }
 
         private fun parameters(rawQuery: String?): Map<String, String> {

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require_relative "support/reporter_test_client"
 require "json"
 require_relative "../lib/bitrise_pipeline_stages"
 require_relative "../lib/e2e_github_reporter"
@@ -8,42 +9,6 @@ require_relative "../lib/e2e_github_reporter"
 class E2EGitHubReporterTest < Minitest::Test
   E2E_PIPELINE_URL = "https://app.bitrise.io/app/example/pipelines/e2e-build"
   IOS_PIPELINE_URL = "https://app.bitrise.io/app/example/pipelines/ios-build"
-
-  class GitHubClient
-    attr_reader :gets, :posts, :patches
-
-    def initialize(check_runs: [], comments: [], lookup_error: nil)
-      @check_runs = check_runs
-      @comments = comments
-      @lookup_error = lookup_error
-      @gets = []
-      @posts = []
-      @patches = []
-    end
-
-    def get(path)
-      @gets << path
-      if path.include?("/check-runs?")
-        raise @lookup_error if @lookup_error
-
-        {"check_runs" => @check_runs}
-      elsif path == "/repos/Shopify/checkout-kit/issues/1/comments?per_page=100&page=1"
-        @comments
-      else
-        raise "Unexpected GET: #{path}"
-      end
-    end
-
-    def post_json(path, body)
-      @posts << [path, body]
-      {}
-    end
-
-    def patch_json(path, body)
-      @patches << [path, body]
-      {}
-    end
-  end
 
   TARGETS_PATH = File.expand_path("../../scripts/tophat/targets.json", __dir__)
 
@@ -113,7 +78,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_empty_plan_publishes_a_successful_required_check
-    client = GitHubClient.new
+    client = ReporterTestClient.new
     report = reporter(
       expected: 0,
       stages: stage_roster(workflow("e2e-execute-browserstack-run", status: "", external_id: "")),
@@ -132,7 +97,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_missing_expected_results_still_publish_a_failure
-    client = GitHubClient.new
+    client = ReporterTestClient.new
     report = reporter(expected: 1, run_plan: [swift_ios_run], client: client)
 
     report.publish!
@@ -318,7 +283,7 @@ class E2EGitHubReporterTest < Minitest::Test
 
   def test_published_success_and_failure_comments_link_both_pipelines
     [true, false].each do |passed|
-      client = GitHubClient.new(check_runs: [pipeline_check("ci/bitrise/ci-ios/pr", IOS_PIPELINE_URL)])
+      client = ReporterTestClient.new(check_runs: [pipeline_check("ci/bitrise/ci-ios/pr", IOS_PIPELINE_URL)])
       report = reporter(results: [result("swift").merge("passed" => passed)], pipeline_url: E2E_PIPELINE_URL, client: client)
 
       report.publish!
@@ -341,7 +306,7 @@ class E2EGitHubReporterTest < Minitest::Test
       pipeline_check("unrelated-check", "https://example.com/wrong-name", id: 5),
       pipeline_check("ci/bitrise/e2e/pr", "https://example.com/other-e2e-run", id: 6)
     ]
-    client = GitHubClient.new(check_runs: checks)
+    client = ReporterTestClient.new(check_runs: checks)
     report = reporter(pipeline_url: E2E_PIPELINE_URL, client: client)
 
     report.publish!
@@ -353,7 +318,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_pipeline_links_are_added_when_updating_the_existing_sticky_comment
-    client = GitHubClient.new(
+    client = ReporterTestClient.new(
       check_runs: [pipeline_check("ci/bitrise/ci-ios/pr", IOS_PIPELINE_URL)],
       comments: [{"id" => 42, "body" => "#{E2EGitHubReporter::COMMENT_MARKER}\nold report"}]
     )
@@ -370,7 +335,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_a_missing_companion_check_keeps_the_known_e2e_link
-    client = GitHubClient.new
+    client = ReporterTestClient.new
     report = reporter(pipeline_url: E2E_PIPELINE_URL, client: client)
 
     report.publish!
@@ -381,7 +346,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_both_links_can_be_discovered_without_a_pipeline_environment_url
-    client = GitHubClient.new(check_runs: [
+    client = ReporterTestClient.new(check_runs: [
       pipeline_check("ci/bitrise/e2e/pr", E2E_PIPELINE_URL),
       pipeline_check("ci/bitrise/ci-ios/pr", IOS_PIPELINE_URL)
     ])
@@ -395,7 +360,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_no_links_omits_the_section
-    client = GitHubClient.new(check_runs: [pipeline_check("ci/bitrise/ci-ios/pr", " ")])
+    client = ReporterTestClient.new(check_runs: [pipeline_check("ci/bitrise/ci-ios/pr", " ")])
     report = reporter(client: client)
 
     report.publish!
@@ -404,7 +369,7 @@ class E2EGitHubReporterTest < Minitest::Test
   end
 
   def test_lookup_failure_does_not_prevent_publishing_the_report
-    client = GitHubClient.new(lookup_error: "GitHub unavailable")
+    client = ReporterTestClient.new(lookup_error: "GitHub unavailable")
     report = reporter(results: [result("swift")], pipeline_url: E2E_PIPELINE_URL, client: client)
 
     _output, warnings = capture_io { report.publish! }

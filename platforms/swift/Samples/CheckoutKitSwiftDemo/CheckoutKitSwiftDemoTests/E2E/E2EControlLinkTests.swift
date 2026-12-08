@@ -118,6 +118,34 @@ class E2EControlLinkTests: XCTestCase {
         assertThrows(.blankEmail, "/signIn?email=%0A")
     }
 
+    func testParsesAStandInCommandWithItsDefaults() throws {
+        let link = try parse("/standIn")
+
+        XCTAssertEqual(link, .standIn(.init(scenario: "ready", port: 8456)))
+        XCTAssertEqual(
+            E2EControlLink.StandInCommand().url.absoluteString,
+            "https://localhost:8456/checkout?scenario=ready"
+        )
+    }
+
+    func testParsesAStandInCommandIntoALoopbackURL() throws {
+        guard case let .standIn(command) = try parse("/standIn?scenario=start,complete&port=9001") else {
+            return XCTFail("Expected a standIn command")
+        }
+
+        XCTAssertEqual(command.url.absoluteString, "https://localhost:9001/checkout?scenario=start,complete")
+    }
+
+    func testRejectsInvalidStandInParameters() {
+        assertThrows(.unknownParameters(command: "standIn", names: ["host"]), "/standIn?host=example.com")
+        assertThrows(.invalidScenario, "/standIn?scenario=")
+        assertThrows(.invalidScenario, "/standIn?scenario=start%26host%3Dexample.com")
+        assertThrows(.invalidScenario, "/standIn?scenario=%2F%2Fexample.com")
+        for port in ["", "80", "1023", "65536", "-1", "8456x"] {
+            assertThrows(.invalidPort, "/standIn?port=\(port)")
+        }
+    }
+
     func testErrorMessagesMatchTheOtherPlatforms() {
         let messages = [
             E2EControlLinkError.unsupportedCommand: "Unsupported e2e command",
@@ -131,7 +159,9 @@ class E2EControlLinkTests: XCTestCase {
             E2EControlLinkError.invalidQuantity: "quantity must be a positive integer",
             E2EControlLinkError.invalidProductIndex: "productIndex must be a non-negative integer",
             E2EControlLinkError.invalidBuyerIdentityMode: "buyerIdentityMode must be guest, hardcoded, or customerAccount",
-            E2EControlLinkError.blankEmail: "email must not be blank"
+            E2EControlLinkError.blankEmail: "email must not be blank",
+            E2EControlLinkError.invalidScenario: "scenario must be comma separated letters, digits, - or _",
+            E2EControlLinkError.invalidPort: "port must be an integer from 1024 to 65535"
         ]
 
         for (error, message) in messages {

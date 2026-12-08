@@ -4,6 +4,7 @@ SWIFT_PATHS=(
     ios
     test/rct-integration-app/RCTIntegrationApp
     test/rct-integration-app/RCTIntegrationAppTests
+    test/swiftpm-consumer
 )
 MODE="${1:-check}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,7 +44,7 @@ resolve_tool() {
         fi
     fi
 
-    if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    if [[ "${GITHUB_ACTIONS:-}" == "true" || "${BITRISE_IO:-}" == "true" ]]; then
         echo "❌ $display_name must resolve through Mint in CI" >&2
         print_install_instructions >&2
         return 1

@@ -26,6 +26,7 @@ experiences.
   - [1. Installation](#1-installation)
   - [2. Minimum Android requirements](#2-minimum-android-requirements)
   - [3. Minimum iOS requirements](#3-minimum-ios-requirements)
+  - [Experimental Swift Package Manager](#experimental-swift-package-manager)
 - [Basic Usage](#basic-usage)
 - [Programmatic Usage](#programmatic-usage)
 - [Usage with the Shopify Storefront API](#usage-with-the-shopify-storefront-api)
@@ -136,6 +137,21 @@ minimum version number is at least `15`.
 - platform :ios, min_ios_version_supported
 + platform :ios, 15
 ```
+
+### Experimental Swift Package Manager
+
+React Native 0.88 apps can use Checkout Kit with React Native's experimental
+Swift Package Manager integration. The npm package includes the iOS manifest
+used by React Native's autolinker and resolves the published Shopify Swift SDK.
+
+Follow the [React Native SwiftPM setup instructions](https://reactnative.dev/blog/2026/08/11/react-native-0.87#experimental-swift-package-manager-support-for-ios)
+to prepare your app. Its other native libraries must also provide SwiftPM
+support or be scaffolded as described there. CocoaPods remains the default
+iOS integration.
+
+The [iOS sample](./CONTRIBUTING.md#swift-package-manager-sample) uses SwiftPM
+and XcodeGen. CocoaPods remains supported by the published library and its
+native unit-test harness.
 
 ## Basic Usage
 
@@ -965,6 +981,27 @@ finishes closing.
 `teardown()` stops consumer callbacks and cancels
 pending geolocation responses without dismissing the sheet; another checkout
 can be presented once the native session ends.
+
+### Error handling
+
+A checkout lifecycle failure is delivered to `onFail({error})`. Its `error` is a
+`CheckoutException` with a stable `code`, diagnostic `message`, and optional
+`statusCode`. Use the stable code for recovery and analytics. Use diagnostic
+text only for debugging and logging.
+
+| `CheckoutErrorCode` | Meaning | Suggested app action |
+| --- | --- | --- |
+| `CheckoutErrorCode.storefrontPasswordRequired` | The storefront is password protected. | Treat this checkout URL as unavailable until storefront password protection has been disabled. |
+| `CheckoutErrorCode.customerAccountRequired` | Checkout requires a customer account unavailable to this session. | Prompt the customer to [authenticate](https://shopify.dev/docs/storefronts/mobile/checkout-kit/authenticate-checkouts), then retry. |
+| `CheckoutErrorCode.cartExpired` | The cart or checkout session is no longer available. | Create a new cart and retry. |
+| `CheckoutErrorCode.cartCompleted` | The cart has already completed checkout. | Clear or create a new cart. |
+| `CheckoutErrorCode.invalidCart` | The cart cannot continue checkout. | Create a new cart and retry. |
+| `CheckoutErrorCode.httpError` | Checkout returned an HTTP error response. `statusCode` is available. | Inspect `statusCode`; retry only when it makes sense for your app. |
+| `CheckoutErrorCode.networkError` | Checkout navigation failed before an HTTP response was available. | Offer a retry when connectivity is available. |
+| `CheckoutErrorCode.webViewNotSupported` | Android only. The device WebView provider lacks a required capability. | WebView support is widely available, but offer a browser fallback when it is unavailable. |
+| `CheckoutErrorCode.webContentProcessTerminated` | The web content process terminated or crashed. | Let the buyer explicitly retry; Checkout Kit does not reload automatically. |
+| `CheckoutErrorCode.sdkError` | An internal Checkout Kit error has occurred (e.g. a protocol message could not be decoded). | Log diagnostic context and offer a browser fallback. |
+| `CheckoutErrorCode.unknown` | An unexpected error occurred. | Log diagnostic context and offer a browser fallback. |
 
 ### Link handling
 

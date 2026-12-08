@@ -3,6 +3,10 @@
 require_relative "../../scripts/lib/json_http_client"
 
 class PullRequestChangedFiles
+  # GitHub's PR-files endpoint returns at most 3,000 records. Reaching
+  # that boundary is not proof that the entire change list was returned.
+  MAX_RECORDS = 3000
+  IncompleteList = Class.new(StandardError)
   PER_PAGE = 100
   RETRYABLE_STATUS_CODES = [429, 500, 502, 503, 504].freeze
 
@@ -15,11 +19,18 @@ class PullRequestChangedFiles
   def filenames
     names = []
     page = 1
+    records = 0
     loop do
       files = fetch_page(page)
-      break unless files.is_a?(Array) && !files.empty?
+      raise IncompleteList, "GitHub PR files response is not an array" unless files.is_a?(Array)
+      break if files.empty?
 
-      names.concat(files.map { |file| file.fetch("filename") })
+      records += files.length
+      if records >= MAX_RECORDS
+        raise IncompleteList, "GitHub PR files reached the 3,000-record cap; the change list may be incomplete"
+      end
+
+      names.concat(files.flat_map { |file| [file.fetch("filename"), file["previous_filename"]].compact })
       break if files.length < PER_PAGE
 
       page += 1

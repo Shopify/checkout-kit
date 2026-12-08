@@ -2,6 +2,7 @@
 // Changesets only writes package.json. Copy native manifest versions into the
 // existing SDK declarations (and the Swift user-agent test fixture).
 // --check verifies them without writing. Docs and CocoaPods locks stay manual.
+// The API's optional platform scopes native writes; omitted means all platforms.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,16 +16,20 @@ export const VERSION_FILES = [
   ['android', 'platforms/android/gradle/libs.versions.toml', /(^checkoutKitAndroid = ")[^"]+(?=")/gm],
 ];
 
-export function syncVersions({root = REPO_ROOT, check = false} = {}) {
+export function syncVersions({root = REPO_ROOT, check = false, platform} = {}) {
+  const platforms = platform === undefined ? ['swift', 'android'] : [platform];
+  if (platforms.some(name => !['swift', 'android'].includes(name))) {
+    throw new Error(`Unsupported native version platform: ${platform}`);
+  }
   const versions = {};
-  for (const platform of ['swift', 'android']) {
-    versions[platform] = JSON.parse(readFileSync(join(root, `platforms/${platform}/package.json`), 'utf8')).version;
+  for (const name of platforms) {
+    versions[name] = JSON.parse(readFileSync(join(root, `platforms/${name}/package.json`), 'utf8')).version;
   }
 
   // Validate every target before writing, so a renamed declaration cannot
   // leave partially updated native copies. Never replace unrelated versions.
   const updates = [];
-  for (const [platform, file, pattern] of VERSION_FILES) {
+  for (const [platform, file, pattern] of VERSION_FILES.filter(([owner]) => platforms.includes(owner))) {
     const source = readFileSync(join(root, file), 'utf8');
     let matches = 0;
     const updated = source.replace(pattern, (_, prefix) => {

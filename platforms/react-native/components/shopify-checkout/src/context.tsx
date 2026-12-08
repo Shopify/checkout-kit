@@ -121,7 +121,11 @@ export function ShopifyCheckoutProvider({
   }, [checkout]);
 
   const setConfig = useCallback(
-    (config: Configuration) => checkout.setConfig(config),
+    async (config: Configuration) => {
+      const applied = await checkout.setConfig(config);
+      setAcceleratedCheckoutsAvailable(checkout.acceleratedCheckoutsReady);
+      return applied;
+    },
     [checkout],
   );
 

@@ -1,9 +1,10 @@
 # frozen_string_literal: true
 
 class GemfileLockAlignment
+  # Distributions of the same Ruby version can bundle different versions of Bundler.
+  BUNDLER_VERSION = "4.0.20"
   RUBY_VERSION_PATTERN = /^RUBY VERSION\n\s+ruby\s+(\d+\.\d+\.\d+)/
   BUNDLED_WITH_PATTERN = /^BUNDLED WITH\n\s+(\S+)/
-  FOOTER_PATTERN = /\n+(?:RUBY VERSION|BUNDLED WITH)\n.*\z/m
 
   attr_reader :path, :locked_ruby_version, :locked_bundler_version
 
@@ -32,14 +33,6 @@ class GemfileLockAlignment
     nil
   end
 
-  def self.default_bundler_version
-    Gem::Specification.find_all_by_name("bundler").find(&:default_gem?)&.version&.to_s
-  end
-
-  def self.without_footer(contents)
-    "#{contents.sub(FOOTER_PATTERN, "").rstrip}\n"
-  end
-
   def initialize(path, contents)
     @path = path
     @locked_ruby_version = contents[RUBY_VERSION_PATTERN, 1]
@@ -56,7 +49,7 @@ class GemfileLockAlignment
     end
 
     if locked_bundler_version && expected_bundler_version && locked_bundler_version != expected_bundler_version
-      errors << "BUNDLED WITH #{locked_bundler_version} does not match the Ruby's default Bundler #{expected_bundler_version}"
+      errors << "BUNDLED WITH #{locked_bundler_version} does not match project Bundler #{expected_bundler_version}"
     end
 
     errors

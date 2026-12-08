@@ -29,9 +29,12 @@ the same ownership rules:
   [runtime dependencies](#runtime-dependencies), and each JS platform's
   dependency-cruiser configuration checks source dependencies. The Web build
   runs the manifest check before producing npm output.
-- Protocol schemas and bindings live under
-  `protocols/universal-commerce-protocol/embedded-checkout-protocol/`. Keep wire
-  contracts separate from feature presentation and merchant-facing behavior.
+- Protocol schemas and bindings live under `protocols/universal-commerce-protocol/`,
+  one directory per protocol: `embedded-checkout-protocol/` and `embedded-protocol/`.
+  Keep wire contracts separate from feature presentation and merchant-facing
+  behavior. A component's adapter for a protocol stays with its components, or in
+  an internal package when several components share it, never in a shared module
+  that components which don't speak the protocol also import.
 - `platforms/shared/telemetry/` holds a cross-platform contract, not a shared
   implementation. Each platform implements it using its own tooling.
 
@@ -174,7 +177,7 @@ the same implementation isolation as separate SPM targets.
 
 ## Adding a component
 
-There is no component generator yet. Use the checklists below; a future `dev`
+Use the component checklists below; a future
 generator should automate these conventions rather than create a new packaging
 model. Paths and commands below are relative to the repository root unless noted.
 
@@ -205,11 +208,11 @@ For every platform:
    root `ShopifyCheckoutKit.podspec` subspec. Not every internal target needs a
    public product/subspec.
 4. Add each merchant-facing module to `MODULES` in
-   `platforms/swift/Scripts/api`, then run `dev swift api dump` and review its
+   `platforms/swift/Scripts/api`, then run `platforms/swift/Scripts/api dump` and review its
    baseline under `platforms/swift/api/`.
 5. Update the sample's imports/product dependencies as needed. Run
-   `dev swift lint`, `dev swift test`, `dev swift build`, and
-   `dev swift api check`. Validate the podspec with
+   `(cd platforms/swift && ./Scripts/lint)`, `(cd platforms/swift && ./Scripts/xcode_run test ShopifyCheckoutKit-Package && ./Scripts/test_samples)`, `(cd platforms/swift && ./Scripts/xcode_run build ShopifyCheckoutKit-Package && ./Scripts/build_samples)`, and
+   `platforms/swift/Scripts/api check`. Validate the podspec with
    `BUNDLE_GEMFILE=platforms/swift/Gemfile bundle exec pod lib lint ShopifyCheckoutKit.podspec --allow-warnings`.
 
 ### Android
@@ -225,13 +228,14 @@ For every platform:
 3. The included feature list drives compile dependency metadata, sources and
    documentation archives, and final AAR class/resource validation. Keep the
    protocol external; do not bundle a second copy into a feature.
-4. Run `dev android api dump`, review the new feature's `api/<feature>.api`,
+4. Run `platforms/android/gradlew -p platforms/android apiDump`, review the new feature's `api/<feature>.api`,
    and commit it. Exclude generated `BuildConfig` classes through root
-   `apiValidation.ignoredClasses` where appropriate. `dev android api check`
+   `apiValidation.ignoredClasses` where appropriate. `platforms/android/gradlew -p platforms/android apiCheck`
    and CI use the platform aggregate, so siblings are checked automatically.
 5. The sample is a separate Gradle build. Include the feature in its settings
    and app dependencies when demonstrating it there.
-6. Run `dev android lint`, `dev android test`, and `dev android build`.
+6. Run `platforms/android/gradlew -p platforms/android detekt lintRelease`, `platforms/android/gradlew -p platforms/android test`, and `platforms/android/gradlew -p platforms/android build`.
+   Check the separate demo build with `platforms/android/samples/CheckoutKitAndroidDemo/gradlew -p platforms/android/samples/CheckoutKitAndroidDemo :app:detekt :app:lintRelease :app:testDebugUnitTest`.
    Run `platforms/android/scripts/check_publication` to verify a temporary sibling
    feature, the normal SDK artifact, and consumers using both Gradle module
    metadata and Maven POM metadata. This publishes only to a build-local
@@ -254,8 +258,8 @@ For every platform:
 5. Add Jest tests, native integration tests where applicable, and a packed-package
    consumer example under `test/package-consumer/`. The local sample uses source
    packages; packed-package verification must work without workspace access.
-6. Run `dev rn lint`, `dev rn test`, `dev rn build`, and `dev rn api dump`;
-   review/commit the public API report, then run `dev rn api check`. Review the
+6. Run `(cd platforms/react-native && ./scripts/lint_swift && pnpm module lint && pnpm sample lint)`, `(cd platforms/react-native && pnpm test && pnpm sample test:ios && ./scripts/test_android)`, `(cd platforms/react-native && pnpm module build)`, and `(cd platforms/react-native && pnpm module api:dump)`;
+   review/commit the public API report, then run `(cd platforms/react-native && pnpm module api:check)`. Review the
    packed-files snapshot and update it only for intended package-content changes.
 
 ### Web
@@ -278,6 +282,6 @@ For every platform:
 5. Review dependency-cruiser rules, including entrypoint reachability. Add unit,
    registration, package-consumer, and browser tests as appropriate. Verify that
    importing one component does not register unrelated elements.
-6. Run `dev web check` and review `dev web snapshot compare`. Update the snapshot
+6. Run `(cd platforms/web && pnpm lint && pnpm test && pnpm build && pnpm --dir test/e2e typecheck && pnpm --dir test/e2e test && pnpm verify && pnpm sample:build && pnpm sample:cdn:build)` and review `(cd platforms/web && pnpm build && pnpm compare-snapshot)`. Update the snapshot
    only for intended package-content changes. This platform's check includes
    lint, unit/browser tests, npm package verification, and the sample build.

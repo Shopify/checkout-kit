@@ -33,9 +33,11 @@
 
         // Use the negotiated version so the wire fixture survives SDK releases.
         checkoutResource(status = "incomplete") {
+          const checkoutId =
+            new URL(location.href).searchParams.get("checkout_id") ?? "checkout_test_1";
           return {
             ucp: { version: this.protocolVersion, payment_handlers: {} },
-            id: "checkout_test_1",
+            id: checkoutId,
             currency: "USD",
             status,
             line_items: [
@@ -67,6 +69,10 @@
           });
         }
 
+        malformedStart() {
+          this.notify("ec.start", { checkout: { id: 42 } });
+        }
+
         lineItemsChange() {
           const checkout = this.checkoutResource();
           checkout.line_items[0].quantity = 2;
@@ -79,6 +85,32 @@
           const checkout = this.checkoutResource();
           checkout.totals[0].amount = 2500;
           this.notify("ec.totals.change", { checkout });
+        }
+
+        fulfillmentChange() {
+          this.notify("ec.fulfillment.change", {
+            checkout: {
+              ...this.checkoutResource(),
+              fulfillment: {
+                methods: [
+                  {
+                    id: "method_1",
+                    type: "shipping",
+                    line_item_ids: ["li_1"],
+                    selected_destination_id: "destination_1",
+                    destinations: [
+                      {
+                        id: "destination_1",
+                        street_address: "1 Test Street",
+                        address_locality: "Testville",
+                        address_country: "US",
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          });
         }
 
         messagesChange() {

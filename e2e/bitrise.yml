@@ -4,10 +4,6 @@ project_type: other
 
 meta:
   bitrise.io:
-    # Keep this stack, the macOS stack, and the Ruby line (see tools: below)
-    # aligned. Bump them together — android -> 2026 edition, macOS -> Xcode 27,
-    # Ruby -> the next line both stacks preinstall — so every workflow keeps
-    # pulling a preinstalled Ruby and builds stay fast.
     stack: &android_stack ubuntu-noble-24.04-bitrise-2025-android
     machine_type_id: g2.linux.medium
 
@@ -31,8 +27,6 @@ tools:
   # path a stack serves both move when its image is refreshed, so nothing may
   # assume a fixed Ruby here — see install-ruby-gems for why the gem cache is
   # keyed on the interpreter.
-  # When bumping stacks (see meta.bitrise.io above), move this line to the next
-  # Ruby both stacks preinstall so all workflows stay on a preinstalled version.
   ruby: 3.4:installed
   nodejs: 22.14.0
 
@@ -130,6 +124,8 @@ pipelines:
     # ci-ios-plan workflow decides which macOS jobs run, and ci-ios-report always posts
     # — including for a change that needs no macOS job at all.
     triggers:
+      push:
+        - branch: main
       pull_request:
         - source_branch: "*"
           draft_enabled: false
@@ -156,6 +152,31 @@ pipelines:
           expression: '{{ enveq "CI_IOS_REACT_NATIVE_TEST_IOS" "true" }}'
         depends_on:
           - ci-ios-plan
+      ci-ios-swift-lint:
+        run_if:
+          expression: '{{ enveq "CI_IOS_SWIFT_LINT" "true" }}'
+        depends_on:
+          - ci-ios-plan
+      ci-ios-swift-podspec:
+        run_if:
+          expression: '{{ enveq "CI_IOS_SWIFT_PODSPEC" "true" }}'
+        depends_on:
+          - ci-ios-plan
+      ci-ios-react-native-swift-lint:
+        run_if:
+          expression: '{{ enveq "CI_IOS_REACT_NATIVE_SWIFT_LINT" "true" }}'
+        depends_on:
+          - ci-ios-plan
+      ci-ios-swift-api:
+        run_if:
+          expression: '{{ enveq "CI_IOS_SWIFT_API" "true" }}'
+        depends_on:
+          - ci-ios-plan
+      ci-ios-protocol-compat:
+        run_if:
+          expression: '{{ enveq "CI_IOS_PROTOCOL_COMPAT" "true" }}'
+        depends_on:
+          - ci-ios-plan
       # No run_if: this workflow is the required check, so it posts on every build,
       # including one where ci-ios-plan selected nothing and every job was skipped.
       ci-ios-report:
@@ -164,6 +185,11 @@ pipelines:
           - ci-ios-swift-samples
           - ci-ios-react-native-build-ios
           - ci-ios-react-native-test-ios
+          - ci-ios-swift-lint
+          - ci-ios-swift-podspec
+          - ci-ios-react-native-swift-lint
+          - ci-ios-swift-api
+          - ci-ios-protocol-compat
         should_always_run: workflow
 
   # Deliberately has no target-based triggers. A scheduled build in the Bitrise UI
@@ -201,6 +227,52 @@ pipelines:
           - nightly-decide-should-build
 
 step_bundles:
+  upgrade_linux_apt_git:
+    steps:
+    - script@1:
+        title: Upgrade apt on Ubuntu
+        inputs:
+        - content: |-
+            #!/usr/bin/env bash
+            set -euo pipefail
+            [ "$(uname -s)" = Linux ] || exit 0
+            . /etc/os-release
+            test "$ID:$VERSION_ID" = "ubuntu:24.04"
+            fixed_apt=2.8.4ubuntu0.1
+            installed_apt=$(dpkg-query -W -f='${Version}' apt)
+            if dpkg --compare-versions "$installed_apt" ge "$fixed_apt"; then
+              exit 0
+            fi
+            sudo apt-get update
+            sudo apt-get install -y -o Acquire::Retries=0 --only-upgrade apt
+            installed_apt=$(dpkg-query -W -f='${Version}' apt)
+            if ! dpkg --compare-versions "$installed_apt" ge "$fixed_apt"; then
+              printf 'Expected apt %s or newer, found %s.\n' "$fixed_apt" "$installed_apt" >&2
+              exit 1
+            fi
+    - script@1:
+        title: Upgrade Git on Ubuntu
+        inputs:
+        - content: |-
+            #!/usr/bin/env bash
+            set -euo pipefail
+            [ "$(uname -s)" = Linux ] || exit 0
+            fixed_git=2.56.1
+            if dpkg --compare-versions "$(git --version | awk '{print $3}')" ge "$fixed_git"; then
+              exit 0
+            fi
+            if ! command -v add-apt-repository >/dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y -o Acquire::Retries=0 software-properties-common
+            fi
+            sudo add-apt-repository -y --no-update ppa:git-core/ppa
+            sudo apt-get update
+            sudo apt-get install -y -o Acquire::Retries=0 git git-man
+            installed_git=$(git --version | awk '{print $3}')
+            if ! dpkg --compare-versions "$installed_git" ge "$fixed_git"; then
+              printf 'Expected Git %s or newer, found %s.\n' "$fixed_git" "$installed_git" >&2
+              exit 1
+            fi
   notify-nightly-android-install:
     steps:
       - slack@4.3.0:
@@ -338,23 +410,6 @@ step_bundles:
           inputs:
             - key: *rn_ruby_gems_cache_key
             - paths: platforms/react-native/sample/vendor/bundle
-  install-cocoapods:
-    steps:
-      - restore-cache@3:
-          inputs:
-            - key: &rn_cocoapods_cache_key |-
-                rn-cocoapods-{{ .OS }}-{{ .Arch }}-{{ checksum "platforms/react-native/sample/ios/Podfile.lock" }}
-      - script@1:
-          title: Install CocoaPods dependencies
-          inputs:
-            - content: |-
-                set -euo pipefail
-                cd platforms/react-native/sample/ios
-                bundle exec pod install --deployment
-      - save-cache@1:
-          inputs:
-            - key: *rn_cocoapods_cache_key
-            - paths: platforms/react-native/sample/ios/Pods
   # xcodebuild spends the first minute of a test run waiting for a cold simulator to
   # finish booting. Booting it up front with `bootstatus -b` moves that wait out of the
   # measured build step and fails loudly when the runtime is missing from the stack.
@@ -399,6 +454,7 @@ workflows:
   # decided here, so a change that needs no iOS job costs one short Linux build.
   ci-ios-plan:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - script@1:
           title: Decide which iOS jobs run
@@ -430,14 +486,16 @@ workflows:
                 CI_IOS_SWIFT_SAMPLES
                 CI_IOS_REACT_NATIVE_BUILD_IOS
                 CI_IOS_REACT_NATIVE_TEST_IOS
+                CI_IOS_SWIFT_LINT
+                CI_IOS_SWIFT_PODSPEC
+                CI_IOS_REACT_NATIVE_SWIFT_LINT
+                CI_IOS_SWIFT_API
+                CI_IOS_PROTOCOL_COMPAT
 
   ci-ios-swift-package-tests:
     meta:
       bitrise.io:
-        # Keep in sync with dev.yml's xcode.version (26.6). Bitrise stable stacks
-        # only receive Xcode patch updates, so this pins Xcode 26.6 / iOS 26.5
-        # (23F77) to match local development.
-        stack: &macos_stack osx-xcode-26.6.x
+        stack: &macos_stack osx-xcode-27.2.x
         machine_type_id: g2.mac.4large
     steps:
       - git-clone@8: {}
@@ -500,26 +558,14 @@ workflows:
     steps:
       - git-clone@8: {}
       - bundle::create-ios-simulator: {}
-      - script@1:
-          title: Verify the sample lockfile resolves the published native SDK
-          timeout: 300
-          no_output_timeout: 150
-          inputs:
-            - content: |-
-                set -euo pipefail
-                # Runs before pod install: --deployment would also catch a local-path
-                # lockfile, but only as an opaque diff. This names the problem.
-                cd platforms/react-native
-                scripts/check_published_podfile_lock sample/ios/Podfile.lock
       - bundle::install-node-modules: {}
-      - bundle::install-ruby-gems: {}
-      - bundle::install-cocoapods: {}
-      # The 89 pods here are the React Native New Architecture C++ core. They dominate the
-      # build and only change when the lockfile or the Swift package pins do.
+      - bundle::bootstrap-mint:
+          inputs:
+            - mintfile_dir: platforms/swift
       - restore-cache@3:
           inputs:
             - key: &rn_sample_derived_data_cache_key |-
-                rn-sample-derived-data-{{ .OS }}-{{ .Arch }}-{{ checksum "platforms/react-native/sample/ios/Podfile.lock" }}-{{ checksum "Package.resolved" }}
+                rn-sample-swiftpm-{{ .OS }}-{{ .Arch }}-{{ checksum "platforms/react-native/sample/ios/Package.resolved" }}-{{ checksum "platforms/react-native/pnpm-lock.yaml" }}
       - script@1:
           title: Build the React Native iOS sample
           timeout: 5400
@@ -533,7 +579,7 @@ workflows:
       - save-cache@1:
           inputs:
             - key: *rn_sample_derived_data_cache_key
-            - paths: ~/Library/Developer/Xcode/DerivedData
+            - paths: platforms/react-native/sample/ios/build/swiftpm
 
   ci-ios-react-native-test-ios:
     meta:
@@ -558,9 +604,6 @@ workflows:
       - bundle::bootstrap-mint:
           inputs:
             - mintfile_dir: platforms/swift
-      # Not the install-cocoapods bundle: that one owns the sample app's Pods tree.
-      # test_ios runs `pod install` for the integration app itself, so this pair only
-      # carries the resulting Pods directory across builds.
       - restore-cache@3:
           inputs:
             - key: &rct_integration_cocoapods_cache_key |-
@@ -575,13 +618,161 @@ workflows:
                 cd platforms/react-native
                 pnpm module build
                 pnpm sample test:ios
+                pnpm module test:swiftpm
       - save-cache@1:
           inputs:
             - key: *rct_integration_cocoapods_cache_key
             - paths: platforms/react-native/test/rct-integration-app/Pods
 
+  ci-ios-swift-lint:
+    meta:
+      bitrise.io:
+        stack: *macos_stack
+        machine_type_id: g2.mac.4large
+    steps:
+      - git-clone@8: {}
+      - bundle::bootstrap-mint:
+          inputs:
+            - mintfile_dir: platforms/swift
+      - script@1:
+          title: Check Swift lint and formatting
+          timeout: 1200
+          no_output_timeout: 600
+          inputs:
+            - content: |-
+                set -euo pipefail
+                cd platforms/swift
+                ./Scripts/lint check --verbose --skip-pod
+
+  ci-ios-swift-podspec:
+    meta:
+      bitrise.io:
+        stack: *macos_stack
+        machine_type_id: g2.mac.4large
+    envs:
+      - BUNDLE_FROZEN: "true"
+      - BUNDLE_FORCE_RUBY_PLATFORM: "true"
+    steps:
+      - git-clone@8: {}
+      - script@1:
+          title: Fingerprint Ruby for the Swift gem cache
+          inputs:
+            - content: |-
+                set -euo pipefail
+                ruby -rrbconfig -e 'puts [RbConfig::CONFIG["prefix"], RUBY_VERSION, RUBY_PLATFORM]' > .swift-ruby-cache-fingerprint
+      - restore-cache@3:
+          inputs:
+            - key: &swift_ruby_gems_cache_key |-
+                swift-ruby-gems-{{ .OS }}-{{ .Arch }}-{{ checksum ".swift-ruby-cache-fingerprint" }}-{{ checksum "platforms/swift/Gemfile.lock" }}
+      - script@1:
+          title: Install Swift CocoaPods dependencies
+          inputs:
+            - content: |-
+                set -euo pipefail
+                cd platforms/swift
+                bundle config set --local path vendor/bundle
+                bundle install
+      - save-cache@1:
+          inputs:
+            - key: *swift_ruby_gems_cache_key
+            - paths: platforms/swift/vendor/bundle
+      - script@1:
+          title: Validate the Swift podspec
+          timeout: 1800
+          no_output_timeout: 900
+          inputs:
+            - content: |-
+                set -euo pipefail
+                export BUNDLE_GEMFILE="$PWD/platforms/swift/Gemfile"
+                bundle exec pod lib lint ShopifyCheckoutKit.podspec --allow-warnings
+
+  ci-ios-react-native-swift-lint:
+    meta:
+      bitrise.io:
+        stack: *macos_stack
+        machine_type_id: g2.mac.4large
+    steps:
+      - git-clone@8: {}
+      - bundle::bootstrap-mint:
+          inputs:
+            - mintfile_dir: platforms/swift
+      - script@1:
+          title: Check React Native Swift lint and formatting
+          timeout: 1200
+          no_output_timeout: 600
+          inputs:
+            - content: |-
+                set -euo pipefail
+                cd platforms/react-native
+                ./scripts/lint_swift check
+
+  ci-ios-swift-api:
+    meta:
+      bitrise.io:
+        stack: *macos_stack
+        machine_type_id: g2.mac.4large
+    steps:
+      - git-clone@8: {}
+      - script@1:
+          title: Check the public Swift API baseline
+          timeout: 1200
+          no_output_timeout: 600
+          inputs:
+            - content: |-
+                set -euo pipefail
+                cd platforms/swift
+                ./Scripts/api check
+
+  ci-ios-protocol-compat:
+    meta:
+      bitrise.io:
+        stack: *macos_stack
+        machine_type_id: g2.mac.4large
+    steps:
+      - git-clone@8: {}
+      - set-java-version@1.3.0:
+          inputs:
+            - set_java_version: "17"
+      - restore-cache@3:
+          inputs:
+            - key: &protocol_node_modules_cache_key |-
+                protocol-node-modules-{{ .OS }}-{{ .Arch }}-{{ checksum "protocols/universal-commerce-protocol/embedded-checkout-protocol/pnpm-lock.yaml" }}
+      - script@1:
+          title: Install protocol compatibility dependencies
+          inputs:
+            - content: |-
+                set -euo pipefail
+                source e2e/scripts/bitrise_ci_helpers
+                e2e_enable_corepack
+                cd protocols/universal-commerce-protocol/embedded-checkout-protocol
+                pnpm install --frozen-lockfile
+      - save-cache@1:
+          inputs:
+            - key: *protocol_node_modules_cache_key
+            - paths: protocols/universal-commerce-protocol/embedded-checkout-protocol/node_modules
+      - restore-cache@3:
+          inputs:
+            - key: &protocol_compat_gradle_cache_key |-
+                protocol-compat-gradle-java17-{{ .OS }}-{{ .Arch }}-{{ checksum "protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/gradle/wrapper/gradle-wrapper.properties" }}
+      - script@1:
+          title: Check protocol consumer compatibility
+          timeout: 1200
+          no_output_timeout: 600
+          inputs:
+            - content: |-
+                set -euo pipefail
+                cd protocols/universal-commerce-protocol/embedded-checkout-protocol
+                compat/check.sh
+      - save-cache@1:
+          inputs:
+            - key: *protocol_compat_gradle_cache_key
+            - paths: |-
+                ~/.gradle/caches
+                ~/.gradle/wrapper
+
   ci-ios-report:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - script@1:
           title: Report iOS CI results to GitHub
@@ -602,6 +793,7 @@ workflows:
 
   e2e-plan:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - script@1:
           title: Select direct Maestro workflows
@@ -644,6 +836,7 @@ workflows:
   # Plans the optional BrowserStack real-device pipeline.
   e2e-produce-browserstack-run-plan:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - script@1:
           title: Produce BrowserStack run plan
@@ -698,8 +891,9 @@ workflows:
       - git-clone@8: {}
       - certificate-and-profile-installer@1: {}
       - bundle::install-node-modules: {}
-      - bundle::install-ruby-gems: {}
-      - bundle::install-cocoapods: {}
+      - bundle::bootstrap-mint:
+          inputs:
+            - mintfile_dir: platforms/swift
       - script@1:
           title: Build React Native iOS IPA artifact
           timeout: 5400
@@ -721,6 +915,7 @@ workflows:
         stack: *android_stack
         machine_type_id: g2.linux.large
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - bundle::install-node-modules: {}
       - restore-cache@3:
@@ -752,6 +947,7 @@ workflows:
         stack: *android_stack
         machine_type_id: g2.linux.large
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - restore-cache@3:
           inputs:
@@ -833,6 +1029,7 @@ workflows:
         stack: *android_stack
         machine_type_id: g2.linux.large
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - bundle::create-android-emulator: {}
       - bundle::install-maestro: {}
@@ -879,6 +1076,7 @@ workflows:
         stack: *android_stack
         machine_type_id: g2.linux.large
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - bundle::create-android-emulator: {}
       - bundle::install-maestro: {}
@@ -938,9 +1136,9 @@ workflows:
             - content: |-
                 set -euo pipefail
                 ./platforms/react-native/scripts/check_no_local_sdk_default
-                ./platforms/react-native/scripts/check_published_podfile_lock platforms/react-native/sample/ios/Podfile.lock
-      - bundle::install-ruby-gems: {}
-      - bundle::install-cocoapods: {}
+      - bundle::bootstrap-mint:
+          inputs:
+            - mintfile_dir: platforms/swift
       - script@1:
           title: Build the React Native iOS IPA and Release simulator app
           timeout: 5400
@@ -948,6 +1146,7 @@ workflows:
           inputs:
             - content: |-
                 set -euo pipefail
+                test ! -d platforms/react-native/sample/ios/Pods
                 ./e2e/scripts/build_react_native_ios
       # Tophat installs these from the branch's latest E2E run.
       - deploy-to-bitrise-io@2:
@@ -997,6 +1196,7 @@ workflows:
 
   e2e-execute-browserstack-run:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - pull-intermediate-files@1:
           inputs:
@@ -1037,6 +1237,7 @@ workflows:
 
   e2e-report:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - script@1:
           title: Report direct Maestro results
@@ -1051,6 +1252,7 @@ workflows:
 
   e2e-browserstack-report:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       # An empty plan has no execution artifacts; the shared run count is enough
       # for the reporter to publish a successful no-runs result.
@@ -1082,6 +1284,7 @@ workflows:
   # night with no new commits never boots a macOS machine at all.
   nightly-decide-should-build:
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - script@1:
           title: Decide whether the nightly build runs
@@ -1139,8 +1342,9 @@ workflows:
       - git-clone@8: {}
       - certificate-and-profile-installer@1: {}
       - bundle::install-node-modules: {}
-      - bundle::install-ruby-gems: {}
-      - bundle::install-cocoapods: {}
+      - bundle::bootstrap-mint:
+          inputs:
+            - mintfile_dir: platforms/swift
       - script@1:
           title: Build the React Native iOS App Store IPA
           timeout: 5400
@@ -1164,6 +1368,7 @@ workflows:
     envs:
       - NIGHTLY_ANDROID_APP_NAME: CheckoutKitAndroidDemo
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - restore-cache@3:
           inputs:
@@ -1197,6 +1402,7 @@ workflows:
     envs:
       - NIGHTLY_ANDROID_APP_NAME: CheckoutKitReactNativeDemo
     steps:
+      - bundle::upgrade_linux_apt_git: {}
       - git-clone@8: {}
       - bundle::install-node-modules: {}
       - restore-cache@3:

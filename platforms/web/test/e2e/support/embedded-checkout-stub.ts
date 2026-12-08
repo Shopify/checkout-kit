@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import type { BrowserContext } from "@playwright/test";
 
-import { checkoutOrigin } from "./checkout-fixture";
+import { checkoutOrigin, partnerOrigin } from "./checkout-fixture";
 
 export type CheckoutStubMode = "blank" | "handshake" | "universal";
 
@@ -13,12 +13,14 @@ const syntheticCheckouts = {
 };
 
 export async function stubEmbeddedCheckout(context: BrowserContext, mode: CheckoutStubMode) {
-  await context.route(`${checkoutOrigin}/**`, (route) =>
-    route.fulfill({
-      contentType: "text/html; charset=utf-8",
-      ...(mode === "blank"
-        ? { body: "<!doctype html><title>Checkout popup</title>" }
-        : { path: syntheticCheckouts[mode] }),
-    }),
-  );
+  for (const origin of [checkoutOrigin, partnerOrigin]) {
+    await context.route(`${origin}/**`, (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        ...(mode === "blank"
+          ? { body: "<!doctype html><title>Checkout popup</title>" }
+          : { path: syntheticCheckouts[mode] }),
+      }),
+    );
+  }
 }

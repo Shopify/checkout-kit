@@ -16,7 +16,7 @@ The main modules are:
 
 The sample is a separate Gradle build (`samples/CheckoutKitAndroidDemo/settings.gradle`) that includes `:shopify-checkout` from source. The sample's `gradle.properties` and Gradle wrapper are independent of the Android root's. The standalone Kotlin protocol Gradle root also has its own wrapper at `../../protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/gradlew`; keep its Gradle version aligned with the Android root wrapper.
 
-The library and sample resolve the pinned protocol artifact from Maven Central by default, including in CI. To develop against unreleased protocol source, pass `--local` to an Android build, test, lint, format, check, or API command (for example `dev android test --local`) or pass `-PuseLocalProtocol=true` to Gradle. Only this explicit mode includes `:embedded-checkout-protocol` in the Android builds. Remote Kit publication rejects local mode; `publishToMavenLocal` remains available for React Native's explicit `--local` workflow. Test protocol source independently with `dev protocol test kotlin`.
+The library and sample resolve the pinned protocol artifact from Maven Central by default, including in CI. To develop against unreleased protocol source, pass `--local` to an Android build, test, lint, format, check, or API command (for example `platforms/android/gradlew -p platforms/android test -PuseLocalProtocol=true`) or pass `-PuseLocalProtocol=true` to Gradle. Only this explicit mode includes `:embedded-checkout-protocol` in the Android builds. Remote Kit publication rejects local mode; `publishToMavenLocal` remains available for React Native's explicit `--local` workflow. Test protocol source independently with `protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/test.sh kotlin`.
 
 ## Where to make changes
 
@@ -49,7 +49,7 @@ The library and sample resolve the pinned protocol artifact from Maven Central b
 - Drain immediate main-thread work with `shadowOf(Looper.getMainLooper()).idle()`. It does not advance delayed tasks. Use `idleFor(...)` when a test deliberately needs delayed work to run, such as preload expiry. Avoid `runToEndOfTasks()` in preload tests: it advances the scheduler through delayed work and fires the five-minute expiry timer.
 - Assertion library is **AssertJ**; mocking is **Mockito** + **Mockito-Kotlin**. Mockito is on 5.x because the library targets JVM 11. Don't introduce new assertion/mocking libraries without discussion.
 - Tests live in the same package as the class under test (file name: `ClassNameTest.kt`).
-- **Mutation testing:** Use `dev android test mutation` (or `./gradlew :shopify-checkout:mutationTest -PmutationTest=true`) when modifying or adding sensitive boundary policies and pure Kotlin admission rules (like `OriginAllowlist` or `CheckoutMessageIngressPolicy`). It executes PIT over plain JUnit tests in ~2 seconds. Do not attempt to run it across Robolectric tests or the entire SDK. See `documentation/mutation-testing.md`.
+- **Mutation testing:** Use `platforms/android/gradlew -p platforms/android :shopify-checkout:mutationTest -PmutationTest=true` (or `./gradlew :shopify-checkout:mutationTest -PmutationTest=true`) when modifying or adding sensitive boundary policies and pure Kotlin admission rules (like `OriginAllowlist` or `CheckoutMessageIngressPolicy`). It executes PIT over plain JUnit tests in ~2 seconds. Do not attempt to run it across Robolectric tests or the entire SDK. See `documentation/mutation-testing.md`.
 
 ## Conventions
 
@@ -72,7 +72,7 @@ Every PR is gated in CI by the platform aggregate `./gradlew apiCheck` (all feat
 
 If a change intentionally modifies public API (adding, removing, or changing any public class, method, field, or property):
 
-1. Run `dev android api dump` to regenerate both baselines. For project-scoped updates, run `./gradlew :shopify-checkout:apiDump` from `platforms/android` or `./gradlew :embedded-checkout-protocol:apiDump` from `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin`.
+1. Run `platforms/android/gradlew -p platforms/android apiDump` to regenerate Kit baselines. Regenerate protocol baselines separately. For project-scoped updates, run `./gradlew :shopify-checkout:apiDump` from `platforms/android` or `./gradlew :embedded-checkout-protocol:apiDump` from `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin`.
 2. Review the `.api` diffs — they are the single best indicator of consumer impact, and reviewers will focus on them.
 3. Commit the updated `.api` file in the same PR as the code change.
 
@@ -81,12 +81,12 @@ If `apiCheck` fails and you did *not* intend to change public API, the diff tell
 ## Common commands
 
 - Published protocol resolution: `./gradlew :shopify-checkout:verifyPublishedProtocol`. Unit tests and remote publication run this automatically to require the catalog-pinned external module on release and unit-test classpaths. Explicit local mode skips it; remote publication still rejects local mode.
-- Tests: `./gradlew test` (or `dev android test`)
-- Mutation testing: `dev android test mutation` (or `./gradlew :shopify-checkout:mutationTest -PmutationTest=true`). Runs opt-in PIT mutation testing on pure JUnit message-admission targets.
-- API surface: `./gradlew apiCheck` / `./gradlew apiDump` for every Checkout Kit feature, `./gradlew :embedded-checkout-protocol:apiCheck` / `./gradlew :embedded-checkout-protocol:apiDump` from `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin` for protocol, or `dev android api check` / `dev android api dump` for both.
+- Tests: `./gradlew test` (or `platforms/android/gradlew -p platforms/android test`)
+- Mutation testing: `platforms/android/gradlew -p platforms/android :shopify-checkout:mutationTest -PmutationTest=true` (or `./gradlew :shopify-checkout:mutationTest -PmutationTest=true`). Runs opt-in PIT mutation testing on pure JUnit message-admission targets.
+- API surface: `./gradlew apiCheck` / `./gradlew apiDump` for every Checkout Kit feature, `./gradlew :embedded-checkout-protocol:apiCheck` / `./gradlew :embedded-checkout-protocol:apiDump` from `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin` for protocol, or `platforms/android/gradlew -p platforms/android apiCheck` / `platforms/android/gradlew -p platforms/android apiDump` for Kit.
 - Publication and sibling-feature integration: `./scripts/check_publication` (checks a temporary second feature, then rebuilds the normal SDK and tests Gradle-metadata and POM-only consumers).
-- Lint: `./gradlew detekt lintRelease` (or `dev android lint`); read-only. Formatting opts into corrections explicitly.
-- Format: `./gradlew detekt --auto-correct` (or `dev android format`)
+- Lint: `./gradlew detekt lintRelease` (or `platforms/android/gradlew -p platforms/android detekt lintRelease`); read-only. Formatting opts into corrections explicitly.
+- Format: `./gradlew detekt --auto-correct` (or `platforms/android/gradlew -p platforms/android detekt --auto-correct`)
 - Full local verification: `./gradlew clean test detekt lintRelease assembleRelease`
 - Kotlin protocol only: from the repo root, `cd protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin && ./gradlew test apiCheck`
 - Sample app build (from `samples/CheckoutKitAndroidDemo/`): `./gradlew assembleDebug`

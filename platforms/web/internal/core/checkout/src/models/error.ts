@@ -1,3 +1,4 @@
+import type { TelemetryErrorReason } from "@shopify/checkout-kit-telemetry";
 import type { ErrorResponse } from "@shopify/embedded-checkout-protocol";
 
 /** Stable checkout error reasons applications can use to choose recovery. */
@@ -55,6 +56,14 @@ const UNKNOWN_ERROR_MESSAGE = "Embedded checkout reported an error.";
 export function toCheckoutError(
   protocolError: ErrorResponse,
 ): CheckoutError & { code: ProtocolCheckoutErrorCode } {
+  return classifyTerminalError(protocolError).error;
+}
+
+/** Select one message for both the public checkout failure and its bounded telemetry reason. */
+export function classifyTerminalError(protocolError: ErrorResponse): {
+  error: CheckoutError & { code: ProtocolCheckoutErrorCode };
+  reason: TelemetryErrorReason;
+} {
   // The protocol decoder preserves message contents, including malformed ones.
   const messages: unknown[] = Array.isArray(protocolError.messages) ? protocolError.messages : [];
   const errors = messages.filter(isErrorMessage);
@@ -62,9 +71,14 @@ export function toCheckoutError(
     errors.find((message) => message.severity === "unrecoverable") ?? errors[0];
   const content = representative?.content;
 
+  const reason = terminalErrorReason(representative?.code);
   return {
-    code: toCheckoutErrorCode(representative?.code),
-    message: typeof content === "string" && content.trim() !== "" ? content : UNKNOWN_ERROR_MESSAGE,
+    error: {
+      code: reason === "unrecoverable_failure" ? "unknown" : reason,
+      message:
+        typeof content === "string" && content.trim() !== "" ? content : UNKNOWN_ERROR_MESSAGE,
+    },
+    reason,
   };
 }
 
@@ -78,16 +92,17 @@ function isErrorMessage(value: unknown): value is ErrorMessage {
   );
 }
 
-function toCheckoutErrorCode(value: unknown): ProtocolCheckoutErrorCode {
+function terminalErrorReason(value: unknown): TelemetryErrorReason {
   if (typeof value !== "string") return "unknown";
 
-  // Only checkout-origin recovery reasons are accepted from protocol messages.
+  // Protocol messages can also contain arbitrary integration-specific codes.
   const code = value.toLowerCase();
   switch (code) {
     case "storefront_password_required":
     case "customer_account_required":
     case "cart_expired":
     case "cart_completed":
+    case "unrecoverable_failure":
     case "invalid_cart":
       return code;
     default:

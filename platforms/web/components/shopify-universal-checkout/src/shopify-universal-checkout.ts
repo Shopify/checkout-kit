@@ -12,6 +12,7 @@ import type {
 } from "@shopify/checkout-kit-core/checkout/types";
 import {
   attachCheckoutShadow,
+  changeCheckout,
   checkoutSourceURL,
   handleWindowOpenRequest,
   isCheckoutMessageFromPresentation,
@@ -29,6 +30,11 @@ import {
   telemetryProtocolMethod,
   type CheckoutKitTelemetry,
 } from "@shopify/checkout-kit-core/checkout/telemetry";
+import { embeddedProtocol, sessionIdFromUrl } from "@shopify/checkout-kit-embedded-host";
+import {
+  isEmbeddedProtocolFrame,
+  url as embeddedProtocolUrl,
+} from "@shopify/embedded-protocol/launch";
 import { UNIVERSAL_CHECKOUT_PROTOCOL_VERSION } from "./protocol";
 import {
   UniversalCheckoutSession,
@@ -110,6 +116,7 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
 
   #session?: UniversalCheckoutSession;
   #presentation?: CheckoutPresentation;
+  #opens = 0;
   #checkoutProtocolController?: AbortController;
   #logger = new Logger("<shopify-universal-checkout>", () => this.logLevel);
   #telemetryClient?: CheckoutKitTelemetry;
@@ -174,7 +181,86 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
       return;
     }
 
-    const src = this.#srcAsURL()?.href;
+    // Opening from the blocked overlay replaces its presentation without a `close`.
+    const isRetry = this.#presentation?.isActive() === true && !this.#presentation.checkoutWindow;
+    let presentation: CheckoutPresentation | undefined;
+    let src: string | undefined;
+    const opens = ++this.#opens;
+    // The checkout it replaces closes in the step that shows this one, so the overlay stays up
+    // and a window both use stays open.
+    changeCheckout(this, () => {
+      // Close now, not through close(): a deferred close would run after the new
+      // presentation opens, and could close the window it reuses.
+      this.#presentation?.close(isRetry ? "retry" : undefined);
+      // A listener for its `close` may have called open() itself, the call that counts. Otherwise
+      // it opens what the element points to now, if it's still on the page.
+      if (this.#opens !== opens) return;
+      src = this.#srcAsURL()?.href;
+      if (!src || !this.isConnected) return;
+      const session: UniversalCheckoutSession = new UniversalCheckoutSession({
+        target: this,
+        logger: this.#logger,
+        sessionId: sessionIdFromUrl(new URL(src)),
+        close: () => this.close(),
+        openWindow: (request) =>
+          handleWindowOpenRequest(request, UNIVERSAL_CHECKOUT_PROTOCOL_VERSION, this.#logger),
+        isActive: (): boolean =>
+          this.#session === session &&
+          this.#presentation === presentation &&
+          presentation?.isActive() === true,
+        recordDecodeError: (method, failureType) =>
+          this.#recorder?.recordProtocolDecodeError({
+            method: telemetryProtocolMethod(method, ["ec.update"]),
+            failureType,
+          }),
+        recordTerminalError: (reason) =>
+          this.#recorder?.recordError({
+            category: "protocol",
+            stage: "message",
+            code: "terminal_error",
+            reason,
+            retryable: false,
+            isRetry: false,
+          }),
+        recordStart: () => this.#recordNavigationDuration("success"),
+        recordNavigationFailure: () => this.#recordNavigationDuration("failure"),
+      });
+      this.#session = session;
+      // The page may speak Embedded Protocol; its handshake waits only 10s for an answer.
+      embeddedProtocol.load().catch(() => {});
+      this.#navigationStartedAt = performance.now();
+      try {
+        presentation = openCheckoutPresentation({
+          element: this,
+          src,
+          target: this.target,
+          onRetry: () => this.open(),
+          onUnsafeTarget: (unsafeTarget) => {
+            this.#logger.warn(
+              `target="${unsafeTarget}" would navigate the current page; falling back to "auto"`,
+            );
+          },
+          onClose: (error) => {
+            session.close();
+            // The page may have opened checkout again as the overlay came down for this one.
+            if (this.#presentation === presentation) {
+              this.#presentation = undefined;
+              this.#session = undefined;
+              this.#navigationStartedAt = undefined;
+              if (error) return this.#failToOpen();
+            }
+            if (!error) this.dispatchEvent(new ShopifyUniversalCheckoutCloseEvent());
+          },
+        });
+      } catch {
+        return;
+      }
+      this.#presentation = presentation;
+      presentation.show();
+    });
+    // The page hears what kept checkout from opening once the checkout it replaced has closed and
+    // the overlay has settled.
+    if (this.#opens !== opens) return;
     if (!src) {
       this.#logger.warn("src property is empty or invalid, cannot open checkout");
       this.#recorder?.recordError({
@@ -187,73 +273,8 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
       this.#emitLocalFailure({ code: "sdk_error", message: "Checkout URL is invalid." });
       return;
     }
-
-    // Opening from the blocked overlay replaces its presentation without a `close`.
-    const isRetry = this.#presentation?.isActive() === true && !this.#presentation.checkoutWindow;
-    if (isRetry) this.#presentation?.close("retry");
-    // Close now, not through close(): a deferred close would run after the new
-    // presentation opens, and could close the window it reuses.
-    this.#presentation?.close();
-    let presentation: CheckoutPresentation | undefined;
-    const session: UniversalCheckoutSession = new UniversalCheckoutSession({
-      target: this,
-      logger: this.#logger,
-      openWindow: (request) =>
-        handleWindowOpenRequest(request, UNIVERSAL_CHECKOUT_PROTOCOL_VERSION, this.#logger),
-      isActive: (): boolean =>
-        this.#session === session &&
-        this.#presentation === presentation &&
-        presentation?.isActive() === true,
-      recordDecodeError: (method, failureType) =>
-        this.#recorder?.recordProtocolDecodeError({
-          method: telemetryProtocolMethod(method, ["ec.update"]),
-          failureType,
-        }),
-      recordTerminalError: () =>
-        this.#recorder?.recordError({
-          category: "protocol",
-          stage: "message",
-          code: "terminal_error",
-          retryable: false,
-          isRetry: false,
-        }),
-      recordStart: () => this.#recordNavigationDuration("success"),
-      recordNavigationFailure: () => this.#recordNavigationDuration("failure"),
-    });
-    this.#session = session;
-    this.#navigationStartedAt = performance.now();
-    try {
-      presentation = openCheckoutPresentation({
-        element: this,
-        src,
-        target: this.target,
-        onRetry: () => this.open(),
-        onUnsafeTarget: (unsafeTarget) => {
-          this.#logger.warn(
-            `target="${unsafeTarget}" would navigate the current page; falling back to "auto"`,
-          );
-        },
-        onClose: () => {
-          if (this.#presentation !== presentation) return;
-          this.#presentation = undefined;
-          this.#navigationStartedAt = undefined;
-          this.dispatchEvent(new ShopifyUniversalCheckoutCloseEvent());
-        },
-      });
-      this.#presentation = presentation;
-    } catch {
-      this.#navigationStartedAt = undefined;
-      this.#recorder?.recordError({
-        category: "navigation",
-        stage: "presentation",
-        code: "blocked",
-        retryable: false,
-        isRetry: false,
-      });
-      this.#emitLocalFailure({ code: "sdk_error", message: "Checkout could not open." });
-      return;
-    }
-
+    if (!presentation) return this.#failToOpen();
+    if (!presentation.isActive()) return;
     if (!presentation.checkoutWindow) {
       this.#navigationStartedAt = undefined;
       this.#logger.warn("checkout window could not be opened; the browser may have blocked it");
@@ -360,7 +381,7 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
     const negotiatedUrl = EmbeddedCheckoutProtocol.url(url.toString(), {
       delegations: [EmbeddedCheckoutProtocol.Delegations.windowOpen],
     });
-    const finalUrl = new URL(negotiatedUrl);
+    const finalUrl = new URL(embeddedProtocolUrl(negotiatedUrl));
     finalUrl.searchParams.set("ck_version", CK_VERSION);
     return finalUrl;
   }
@@ -374,6 +395,18 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
       result,
       preloaded: false,
     });
+  }
+
+  // Checkout couldn't open in its window or show in the overlay, or the element left the page.
+  #failToOpen(): void {
+    this.#recorder?.recordError({
+      category: "navigation",
+      stage: "presentation",
+      code: "blocked",
+      retryable: false,
+      isRetry: false,
+    });
+    this.#emitLocalFailure({ code: "sdk_error", message: "Checkout could not open." });
   }
 
   #emitLocalFailure(failure: UniversalCheckoutFailure): void {
@@ -406,6 +439,22 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
       validateCheckoutMessageOrigin(event, this.#srcAsURL(), [], () => {});
     } catch (error) {
       rejectCheckoutMessage(this, event, error, this.#logger);
+      return;
+    }
+
+    if (!embeddedProtocol.loaded && isEmbeddedProtocolFrame(event.data)) {
+      const session = this.#session;
+      const presentation = this.#presentation;
+      embeddedProtocol.load().then(
+        () => this.#handleMessage(event),
+        () => {
+          if (this.#session !== session || !presentation.isActive()) return;
+          this.#emitLocalFailure({
+            code: "sdk_error",
+            message: "Checkout Kit could not load its Embedded Protocol support.",
+          });
+        },
+      );
       return;
     }
 

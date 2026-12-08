@@ -52,17 +52,22 @@
       "source-map-js@1": "1.2.2"
     },
     "patchedDependencies": {
-      "react-native-quick-crypto@1.1.7": "patches/react-native-quick-crypto@1.1.7.patch"
+      "@react-native-masked-view/masked-view@0.3.2": "patches/@react-native-masked-view__masked-view@0.3.2.patch",
+      "react-native-config@1.7.2": "patches/react-native-config@1.7.2.patch",
+      "react-native-encrypted-storage@4.0.3": "patches/react-native-encrypted-storage@4.0.3.patch",
+      "react-native-vector-icons@10.3.0": "patches/react-native-vector-icons@10.3.0.patch",
+      "react-native-webview@13.16.1": "patches/react-native-webview@13.16.1.patch"
     }
   },
   "scripts": {
     "clean": "rm -rf lib",
+    "prepack": "node scripts/check-swiftpm-pin.mjs",
     "sample": "pnpm --filter sample",
     "module": "pnpm --filter @shopify/checkout-kit-react-native",
-    "pod-install": "bash ./scripts/pod_install",
     "snapshot": "./scripts/create_snapshot",
     "compare-snapshot": "./scripts/compare_snapshot",
     "test": "jest",
+    "test:swiftpm": "pnpm build && node scripts/test-swiftpm.mjs",
     "build": "vite build && pnpm verify",
     "lint": "pnpm typecheck && eslint src components internal && pnpm lint:dependencies",
     "format": "eslint src components internal --fix",
@@ -100,7 +105,7 @@
     "react": "19.3.0",
     "react-native": "0.88.0",
     "react-native-dotenv": "^3.4.11",
-    "react-native-gesture-handler": "2.33.0",
+    "react-native-gesture-handler": "3.5.0",
     "react-test-renderer": "19.3.0",
     "typescript": "^5.9.2",
     "@shopify/checkout-kit-react-native-core": "workspace:*",
@@ -154,7 +159,6 @@
     "android",
     "lib",
     "*.podspec",
-    "!ios/Package.swift",
     "!ios/Tests",
     "!ios/build",
     "!android/src/test",
@@ -192,5 +196,8 @@
       }
     }
   },
-  "react-native": "lib/index.js"
+  "react-native": "lib/index.js",
+  "swiftpmConfig": {
+    "name": "CheckoutKitReactNative"
+  }
 }

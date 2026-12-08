@@ -11,8 +11,6 @@ class IOSCIRunPlanTest < Minitest::Test
   SWIFT_FILTERS = ["swift", "protocolSwift", "protocolShared", "packageSwift", "ciFilters", "iosCiConfig"].freeze
   REACT_NATIVE_FILTERS = ["reactNative", "protocolTypescript", "protocolShared", "packageSwift", "ciFilters", "iosCiConfig"].freeze
 
-  # The real config carries only the jobs already ported to Bitrise, so the four-job
-  # selection rules are exercised against a fixture that names all four macOS jobs.
   def four_job_config
     {
       "version" => 1,
@@ -77,12 +75,13 @@ class IOSCIRunPlanTest < Minitest::Test
   end
 
   def test_root_podspec_selects_swift_jobs_in_the_real_config
-    assert_equal ["swift-package-tests", "swift-samples"],
+    assert_equal ["swift-package-tests", "swift-samples", "swift-lint", "swift-podspec", "swift-api"],
       IOSCIRunPlan.load(CONFIG_PATH, changed_files: ["ShopifyCheckoutKit.podspec"]).selected_job_ids
   end
 
-  def test_shared_protocol_change_selects_all_jobs_in_the_real_config
-    assert_equal ["swift-package-tests", "swift-samples", "react-native-build-ios", "react-native-test-ios"],
+  def test_shared_protocol_change_selects_builds_and_protocol_validation_in_the_real_config
+    assert_equal ["swift-package-tests", "swift-samples", "react-native-build-ios", "react-native-test-ios",
+      "swift-lint", "swift-podspec", "swift-api", "protocol-compat"],
       IOSCIRunPlan.load(CONFIG_PATH, changed_files: [
         "protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/generate_models.sh"
       ]).selected_job_ids

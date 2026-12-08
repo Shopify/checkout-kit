@@ -30,6 +30,16 @@ package enum TelemetryErrorCode: String {
     case unknown
 }
 
+package enum TelemetryErrorReason: String {
+    case storefrontPasswordRequired = "storefront_password_required"
+    case customerAccountRequired = "customer_account_required"
+    case cartExpired = "cart_expired"
+    case cartCompleted = "cart_completed"
+    case invalidCart = "invalid_cart"
+    case unrecoverableFailure = "unrecoverable_failure"
+    case unknown
+}
+
 package struct TelemetryProtocolMethod {
     package let rawValue: String
 
@@ -83,6 +93,7 @@ package enum TelemetryPlatform: String {
 package struct TelemetryErrorMetric {
     package let category: TelemetryErrorCategory
     package let stage: TelemetryErrorStage
+    package let reason: TelemetryErrorReason?
     package let code: TelemetryErrorCode
     package let retryable: Bool
     package let isRetry: Bool
@@ -92,6 +103,7 @@ package struct TelemetryErrorMetric {
         category: TelemetryErrorCategory,
         stage: TelemetryErrorStage,
         code: TelemetryErrorCode,
+        reason: TelemetryErrorReason? = nil,
         retryable: Bool,
         isRetry: Bool = false,
         product: TelemetryProduct? = nil
@@ -99,6 +111,7 @@ package struct TelemetryErrorMetric {
         self.category = category
         self.stage = stage
         self.code = code
+        self.reason = reason
         self.retryable = retryable
         self.isRetry = isRetry
         self.product = product
@@ -283,16 +296,17 @@ package final class CheckoutKitTelemetry: @unchecked Sendable {
     }
 
     package func recordError(_ metric: TelemetryErrorMetric) {
-        recordCounter(
-            name: "checkout_kit_error",
-            attributes: attributes([
-                "category": .string(metric.category.rawValue),
-                "stage": .string(metric.stage.rawValue),
-                "code": .string(metric.code.rawValue),
-                "retryable": .bool(metric.retryable),
-                "is_retry": .bool(metric.isRetry)
-            ], product: metric.product)
-        )
+        var labels = attributes([
+            "category": .string(metric.category.rawValue),
+            "stage": .string(metric.stage.rawValue),
+            "code": .string(metric.code.rawValue),
+            "retryable": .bool(metric.retryable),
+            "is_retry": .bool(metric.isRetry)
+        ], product: metric.product)
+        if let reason = metric.reason {
+            labels["reason"] = .string(reason.rawValue)
+        }
+        recordCounter(name: "checkout_kit_error", attributes: labels)
     }
 
     package func recordProtocolDecodeError(_ metric: TelemetryProtocolDecodeErrorMetric) {
@@ -492,6 +506,11 @@ private let maximumExportBackoff: TimeInterval = 15 * 60
 private let maximumBackoffExponent = 4
 private let instrumentationName = "checkout-kit-telemetry"
 private let telemetrySDKLanguage = "swift"
+#if DEBUG
+    private let buildType = "development"
+#else
+    private let buildType = "production"
+#endif
 
 private enum TelemetryTransportError: Error {
     case invalidResponse
@@ -570,6 +589,7 @@ private enum OtlpPayload {
             "resourceMetrics": [[
                 "resource": [
                     "attributes": encodeAttributes([
+                        "build_type": .string(buildType),
                         "service.name": .string("checkout-kit"),
                         "service.version": .string(sdkVersion),
                         "telemetry.sdk.language": .string(telemetrySDKLanguage),

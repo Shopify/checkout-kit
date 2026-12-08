@@ -1,0 +1,258 @@
+import type { ElementContract, HostContract } from "@shopify/embedded-protocol";
+import { isRecord, isRefusal, ok, refuse, type Json } from "@shopify/embedded-protocol/envelope";
+import { InvalidParams, Peer, type HostPeer } from "@shopify/embedded-protocol/peer";
+
+type Requests = HostContract["requests"];
+type ReadyResult = Requests["ep.ready_request"]["result"];
+type CommitResult = Requests["ep.commit_request"]["result"];
+
+export interface HostOptions {
+  readonly sessionId: string;
+  /** Returns the indices of the members it rejected, which the host then counts as never sent. */
+  readonly onNotifications: (members: readonly Json[]) => readonly number[];
+  readonly onStarted?: () => void;
+  readonly onTeardown: () => void;
+  readonly onError: (error: unknown) => void;
+  /**
+   * More for the handshake's answer when the element asks for it, such as a token. Throwing
+   * `InvalidParams` answers the handshake -32602; then, as when its promise rejects, the host starts
+   * nothing, not even for an earlier handshake still waiting.
+   */
+  readonly handshake?: (params: unknown) => Promise<{ readonly credential?: string }> | undefined;
+  /**
+   * Answers a commitment in place of the echo, except a completed checkout's, which is refused. It
+   * answers each one, a retry too, so it decides what a retry gets from what it knows then.
+   */
+  readonly commit?: (params: unknown) => CommitResult | Promise<CommitResult>;
+}
+
+interface Window {
+  postMessage(message: unknown, targetOrigin: string, transfer?: Transferable[]): void;
+}
+
+export interface HostMessage {
+  readonly data: unknown;
+  readonly source: Window | null;
+  readonly origin: string;
+}
+
+interface Target {
+  readonly source: Window;
+  readonly origin: string;
+}
+
+interface Outgoing {
+  readonly member: Json;
+  readonly id?: string;
+  readonly completes?: boolean;
+}
+
+// Frames become the batched-ECP-shaped notifications the elements' reducers consume: a checkout's
+// first sighting is a start, later snapshots updates, ep.complete a complete, a session error an error.
+export class Host {
+  readonly peer: HostPeer;
+  readonly #options: HostOptions;
+  readonly #seen = new Set<string>();
+  readonly #completed = new Set<string>();
+  #outgoing: Outgoing[] = [];
+  #current?: Target;
+  #target?: Target;
+  #revision = 0;
+  #handshakes = 0;
+  #answered = 0;
+  #teardown = false;
+  #closed = false;
+
+  constructor(options: HostOptions) {
+    this.#options = options;
+    this.peer = new Peer<HostContract, ElementContract>({
+      send: (frame, transfer) =>
+        this.#target?.source.postMessage(frame, this.#target.origin, transfer),
+      onError: options.onError,
+    })
+      .handle("ep.ready_request", (params) => this.#ready(params))
+      .handle("ep.commit_request", (params) => this.#commit(params))
+      .onNotification("ep.update", (params) => this.#checkout("update", params))
+      .onNotification("ep.complete", (params) => this.#checkout("complete", params))
+      .onNotification("ep.error", (params) => this.#error(params));
+  }
+
+  get origin(): string | undefined {
+    return this.#target?.origin;
+  }
+
+  receive({ data, source, origin }: HostMessage): void {
+    if (!source || this.#closed) return;
+    this.#revision += 1;
+    this.#current = { source, origin };
+    const before = this.#handshakes;
+    const replied = this.peer.receive(data, (frame, transfer) =>
+      source.postMessage(frame, origin, transfer),
+    );
+    this.#current = undefined;
+    const handshake = this.#handshakes === before ? undefined : this.#handshakes;
+    // A session error tears down at once, not after the frame's other requests are answered.
+    if (this.#teardown) this.#flush();
+    if (replied) void replied.then(() => this.#received(handshake));
+    else this.#received(handshake);
+  }
+
+  // What the host was holding for the page is let go, though the page may keep a pending answer.
+  close(): void {
+    this.#closed = true;
+    this.#outgoing = [];
+    this.peer.close();
+  }
+
+  /** A new purchase: each checkout's next snapshot is its start. Completed ones stay completed. */
+  forgetSeen(): void {
+    this.#seen.clear();
+  }
+
+  // The start follows a successful answer to the newest handshake, which may wait.
+  #received(handshake: number | undefined): void {
+    if (handshake === this.#handshakes && handshake === this.#answered) this.#start();
+    this.#flush();
+  }
+
+  // Params the element can't have sent don't take its window, but are its newest handshake.
+  #ready(params: unknown): ReadyResult | Promise<ReadyResult> {
+    const handshake = ++this.#handshakes;
+    const more = this.#options.handshake?.(params);
+    this.#target = this.#current;
+    const answer = (fields: { readonly credential?: string } = {}): ReadyResult => {
+      if (handshake === this.#handshakes) this.#answered = handshake;
+      return ok(fields);
+    };
+    return more ? more.then(answer) : answer();
+  }
+
+  #start(): void {
+    this.peer.request("ep.start_request").then(
+      (result) => (isRefusal(result) ? this.#startFailed(result) : this.#options.onStarted?.()),
+      () => (this.#closed ? undefined : this.#startFailed()),
+    );
+  }
+
+  #startFailed(refusal?: unknown): void {
+    const error = isRefusal(refusal)
+      ? refusal
+      : refuse("start_failed", "The page did not start.", "unrecoverable");
+    this.#revision += 1;
+    this.#outgoing.push({ member: sessionError(this.#options.sessionId, this.#revision, error) });
+    this.#teardown = true;
+    this.#flush();
+  }
+
+  // The echo is the acceptance, not a decision for the host.
+  #commit(params: unknown): CommitResult | Promise<CommitResult> {
+    const checkout = isRecord(params) ? params.checkout : undefined;
+    const id = checkoutId(checkout);
+    if (!isRecord(checkout) || id === undefined || this.#completed.has(id)) {
+      throw new InvalidParams();
+    }
+    const { commit } = this.#options;
+    if (commit) return commit(params);
+    if (!this.#seen.has(id)) this.#push("ec.start", id, checkout);
+    return ok({ checkout });
+  }
+
+  #checkout(kind: "update" | "complete", params: unknown): void {
+    const checkout = isRecord(params) ? params.checkout : undefined;
+    const id = checkoutId(checkout);
+    const unseen = id !== undefined && !this.#seen.has(id);
+    this.#push(
+      kind === "complete" ? "ec.complete" : unseen ? "ec.start" : "ec.update",
+      id,
+      checkout,
+    );
+  }
+
+  // UCP requires a host to tear down on a session error.
+  #error(params: unknown): void {
+    const error = isRecord(params) ? params.error : undefined;
+    if (isRecoverable(error)) {
+      this.#options.onError(new Error("ignored a recoverable ep.error"));
+      return;
+    }
+    this.#outgoing.push({ member: sessionError(this.#options.sessionId, this.#revision, error) });
+    this.#teardown = true;
+  }
+
+  #push(method: string, id: string | undefined, checkout: unknown): void {
+    const member = {
+      jsonrpc: "2.0",
+      method,
+      params: {
+        context: {
+          session_id: this.#options.sessionId,
+          revision: this.#revision,
+          shop_id: shopGid(checkout) ?? id,
+        },
+        checkout,
+      },
+    };
+    this.#outgoing.push({ member, id, completes: method === "ec.complete" });
+  }
+
+  // Closed, the host tells the page nothing more, even of a frame whose answers it was waiting on.
+  #flush(): void {
+    const outgoing = this.#outgoing;
+    this.#outgoing = [];
+    if (this.#closed) return;
+    if (outgoing.length > 0) {
+      const rejected = this.#options.onNotifications(outgoing.map(({ member }) => member));
+      for (const [index, { id, completes }] of outgoing.entries()) {
+        if (id === undefined || rejected.includes(index)) continue;
+        this.#seen.add(id);
+        if (completes) this.#completed.add(id);
+      }
+    }
+    if (this.#teardown) {
+      this.#teardown = false;
+      this.#options.onTeardown();
+    }
+  }
+}
+
+export function createHost(options: HostOptions): Host {
+  return new Host(options);
+}
+
+export function checkoutId(checkout: unknown): string | undefined {
+  return isRecord(checkout) && typeof checkout.id === "string" && checkout.id !== ""
+    ? checkout.id
+    : undefined;
+}
+
+function isRecoverable(error: unknown): boolean {
+  const messages = isRecord(error) && Array.isArray(error.messages) ? error.messages : [];
+  return (
+    messages.length > 0 &&
+    messages.every((message) => isRecord(message) && message.severity === "recoverable")
+  );
+}
+
+function sessionError(sessionId: string, revision: number, error: unknown): Json {
+  return {
+    jsonrpc: "2.0",
+    method: "ec.error",
+    params: { context: { session_id: sessionId, revision, scope: "session" }, error },
+  };
+}
+
+function shopGid(checkout: unknown): string | undefined {
+  const handlers =
+    isRecord(checkout) && isRecord(checkout.ucp) && isRecord(checkout.ucp.payment_handlers)
+      ? checkout.ucp.payment_handlers["dev.shopify.shop_pay"]
+      : undefined;
+  if (!Array.isArray(handlers)) return undefined;
+  for (const handler of handlers) {
+    const shopId =
+      isRecord(handler) && isRecord(handler.config) ? handler.config.shop_id : undefined;
+    if (typeof shopId === "string" && /^[1-9]\d*$/.test(shopId)) {
+      return `gid://shopify/Shop/${shopId}`;
+    }
+  }
+  return undefined;
+}

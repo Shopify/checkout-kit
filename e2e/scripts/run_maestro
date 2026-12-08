@@ -52,10 +52,12 @@ fi
 # just installed the app on.
 [ -n "$DEVICE_ID" ] && MAESTRO_ARGS+=(--device "$DEVICE_ID")
 
+# scripts/stand_in_checkout exports the port when the run serves the stand-in checkout.
 MAESTRO_ARGS+=(
   -e "E2E_APP_ID=${APP_ID}"
   -e "E2E_READY_MARKER=${READY_MARKER}"
   -e "E2E_CONTROL_LINK=${CONTROL_LINK}"
+  -e "E2E_STAND_IN_PORT=${E2E_STAND_IN_PORT:-8456}"
 )
 
 if [ -n "${E2E_JUNIT_REPORT:-}" ] || [ "${E2E_MAESTRO_TEST_RETRIES:-0}" != 0 ]; then

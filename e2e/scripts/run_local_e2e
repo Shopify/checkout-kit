@@ -9,6 +9,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 source "$REPO_ROOT/platforms/react-native/scripts/metro_port"
 # shellcheck source=../../scripts/lib/device_option
 source "$REPO_ROOT/scripts/lib/device_option"
+# shellcheck source=stand_in_checkout
+source "$REPO_ROOT/e2e/scripts/stand_in_checkout"
 
 usage() {
   if [ -n "${DEV_COMMAND:-}" ]; then
@@ -29,11 +31,16 @@ Options:
                                 emulator-5556 on Android. Without it, the first
                                 booted simulator or attached device is used.
 EOF
-    if [ "$IS_REACT_NATIVE" = true ]; then
+    if [ "$TARGET" = react-native-android ]; then
       cat <<EOF >&2
   --metro-port PORT             Run the app against Metro on this port, and start
                                 Metro there when nothing answers. Without it,
                                 port $DEFAULT_METRO_PORT is used.
+EOF
+    fi
+    if [ "$TARGET" = react-native-ios ]; then
+      cat <<EOF >&2
+Builds the SwiftPM sample in Release with bundled JavaScript. Metro is not required.
 EOF
     fi
     return
@@ -431,6 +438,7 @@ metro_running() {
 }
 
 cleanup() {
+  stand_in_stop
   [ -n "$METRO_PID" ] && kill "$METRO_PID" 2>/dev/null || true
   [ -n "$E2E_ENV_FILE" ] && rm -f "$E2E_ENV_FILE" || true
 }
@@ -459,6 +467,11 @@ wait_for_metro() {
 
 prepare_react_native_environment() {
   cd "$ROOT_DIR"
+
+  if [ "$TARGET" = react-native-ios ]; then
+    prepare_e2e_env
+    return
+  fi
 
   if metro_running; then
     echo "Using Metro on port $METRO_PORT"
@@ -582,7 +595,9 @@ build_and_install() {
       ;;
     react-native-ios)
       cd "$ROOT_DIR"
-      ENVFILE="$E2E_ENV_FILE" pnpm sample ios --udid "$DEVICE_ID" --port "$METRO_PORT"
+      ENVFILE="$E2E_ENV_FILE" pnpm sample build:ios \
+        --configuration Release --destination "id=$DEVICE_ID"
+      xcrun simctl install "$DEVICE_ID" "$ROOT_DIR/sample/ios/build/swiftpm/Build/Products/Release-iphonesimulator/CheckoutKitReactNativeDemo.app"
       ;;
     react-native-android)
       cd "$ROOT_DIR"
@@ -592,6 +607,22 @@ build_and_install() {
         --extra-params "--refresh-dependencies"
       ;;
   esac
+}
+
+# Serve the stand-in checkout only to runs that open it, so other runs need no node,
+# certificate, or adb root. A test that --exclude-tags removes does not count.
+selected_tests_use_stand_in() {
+  local test_file
+  local tags
+  for test_file in "${RESOLVED_TEST_FILES[@]}"; do
+    tags="$(test_file_tags "$test_file")" || return 1
+    # Maestro applies --exclude-tags later, so honour it here too.
+    if [ -n "${EXCLUDE_TAGS:-}" ] && tag_lists_intersect "$tags" "$EXCLUDE_TAGS"; then
+      continue
+    fi
+    tag_lists_intersect "$tags" "stand-in" && return 0
+  done
+  return 1
 }
 
 main() {
@@ -633,6 +664,10 @@ main() {
   trap cleanup EXIT
 
   resolve_device
+  # Before the build: on Android it restarts adbd as root, which drops Metro's adb reverse.
+  if selected_tests_use_stand_in; then
+    stand_in_start "$PLATFORM" "$DEVICE_ID"
+  fi
   if [ "$SKIP_BUILD" = false ]; then
     [ "$IS_REACT_NATIVE" = true ] && prepare_react_native_environment
     build_and_install

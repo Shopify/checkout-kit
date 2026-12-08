@@ -1,6 +1,6 @@
 # Shop Pay sample
 
-A playground for the `<shop-pay>` element. Run `dev web sample` from the
+A playground for the `<shop-pay>` element. Run `pnpm --dir platforms/web sample` from the
 repository root and open http://localhost:5173/shop-pay/.
 
 The page builds carts from one or more stores, prepares a Universal session

@@ -154,6 +154,33 @@ class E2EControlLinkTest {
         assertRejects("/signIn?email=%0A", "email must not be blank")
     }
 
+    @Test
+    fun `parses a stand-in command with its defaults`() {
+        val link = parse("/standIn")
+
+        assertThat(link).isEqualTo(E2EControlLink.StandIn(scenario = "ready", port = 8456))
+        assertThat((link as E2EControlLink.StandIn).url).isEqualTo("https://localhost:8456/checkout?scenario=ready")
+    }
+
+    @Test
+    fun `parses a stand-in command into a loopback url`() {
+        val link = parse("/standIn?scenario=start,complete&port=9001") as E2EControlLink.StandIn
+
+        assertThat(link.url).isEqualTo("https://localhost:9001/checkout?scenario=start,complete")
+    }
+
+    @Test
+    fun `rejects invalid stand-in parameters`() {
+        assertRejects("/standIn?host=example.com", "Unknown standIn parameters: host")
+        val scenarioMessage = "scenario must be comma separated letters, digits, - or _"
+        assertRejects("/standIn?scenario=", scenarioMessage)
+        assertRejects("/standIn?scenario=start%26host%3Dexample.com", scenarioMessage)
+        assertRejects("/standIn?scenario=%2F%2Fexample.com", scenarioMessage)
+        for (port in listOf("", "80", "1023", "65536", "-1", "8456x")) {
+            assertRejects("/standIn?port=$port", "port must be an integer from 1024 to 65535")
+        }
+    }
+
     private fun parse(path: String) = E2EControlLink.parse("com.shopify.checkoutkit.androiddemo://e2e$path")
 
     private fun assertRejects(path: String, message: String) {

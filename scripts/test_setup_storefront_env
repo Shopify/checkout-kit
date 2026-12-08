@@ -199,7 +199,7 @@ test_sample_projects_read_generated_merchant_identifier() {
   react_native_app="$REPO_ROOT/platforms/react-native/sample/src/App.tsx"
   react_native_config="$REPO_ROOT/platforms/react-native/sample/ios/Config.xcconfig"
   react_native_entitlements="$REPO_ROOT/platforms/react-native/sample/ios/CheckoutKitReactNativeDemo/CheckoutKitReactNativeDemo.entitlements"
-  react_native_project="$REPO_ROOT/platforms/react-native/sample/ios/CheckoutKitReactNativeDemo.xcodeproj/project.pbxproj"
+  react_native_project="$REPO_ROOT/platforms/react-native/sample/ios/project.yml"
   swift_project="$REPO_ROOT/platforms/swift/Samples/CheckoutKitSwiftDemo/project.yml"
 
   jq -e '.environment | has("REACT_NATIVE_APPLE_PAY_MERCHANT_IDENTIFIER")' \

@@ -58,6 +58,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     define: {
+      // A CDN script has no access to the host build mode.
+      "process.env.NODE_ENV": "undefined",
       CHECKOUT_KIT_PACKAGE_VERSION: JSON.stringify(packageJson.version),
     },
     plugins: component ? [] : [injectCdnChunkUrlPlugin],

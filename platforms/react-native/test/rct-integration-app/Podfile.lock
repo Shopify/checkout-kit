@@ -2132,7 +2132,7 @@ SPEC CHECKSUMS:
   ReactCodegen: 636fec0073ab19cab784016f747946e2b9430023
   ReactCommon: 145a14b942b19fc2fe38927f261955ada56978aa
   ReactNativeDependencies: d3b7423ba1e52525e42085c8470109abde583d2e
-  RNShopifyCheckoutKit: 059035b5caca01122aed5cd3f6548d1e211ce32d
+  RNShopifyCheckoutKit: 5ae30c6299f3385c36cd27e0ab394882bb53d0a4
   ShopifyCheckoutKit: 6a40bdf3564adee2c69c6780e80bdda849242c4b
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e

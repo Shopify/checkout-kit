@@ -16,13 +16,16 @@ jobs:
     # (`android/X.Y.Z`, `web/X.Y.Z`, etc.). Filtering on "no slash" means this
     # workflow doesn't need updating each time a new platform namespace lands.
     if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.release.tag_name, '/') }}
-    runs-on: ${{ vars.MACOS_RUNNER }}
+    runs-on: xcode-27
     timeout-minutes: 30
     env:
       BUNDLE_GEMFILE: ${{ github.workspace }}/platforms/swift/Gemfile
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Switch to Xcode 27.2
+        run: sudo xcode-select --switch /Applications/Xcode_27.2.app
 
       - name: Validate release tag matches Swift versions
         working-directory: ${{ github.workspace }}

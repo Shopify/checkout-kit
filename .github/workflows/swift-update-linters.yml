@@ -11,13 +11,16 @@ permissions:
 
 jobs:
   check-updates:
-    runs-on: ${{ vars.MACOS_RUNNER }}
+    runs-on: xcode-27
     timeout-minutes: 20
     env:
       MINT_PATH: ${{ github.workspace }}/.mint/lib
       MINT_LINK_PATH: ${{ github.workspace }}/.mint/bin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Switch to Xcode 27.2
+        run: sudo xcode-select --switch /Applications/Xcode_27.2.app
 
       - name: Read current versions from Mintfile
         id: current
@@ -131,12 +134,7 @@ jobs:
           BODY+="### ⚠️ CI checks need to be triggered manually\n\n"
           BODY+="This PR was created by GitHub Actions using \`GITHUB_TOKEN\`, which "
           BODY+="[does not trigger other workflows](https://docs.github.com/en/actions/security-for-github-actions/security-guides/automatic-token-authentication#using-the-github_token-in-a-workflow). "
-          BODY+="To run CI checks, either:\n\n"
-          BODY+="1. **Close and reopen this PR** — this fires a new \`pull_request\` event from your user, which triggers all checks.\n"
-          BODY+="2. **Trigger workflows via CLI:**\n"
-          BODY+="\`\`\`bash\n"
-          BODY+="gh workflow run swift-lint.yml --ref auto/update-linters\n"
-          BODY+="\`\`\`\n"
+          BODY+="Close and reopen this PR to start CI. Check the Bitrise \`ci-ios\` pipeline for \`auto/update-linters\` and confirm the Swift lint job passes.\n"
 
           gh pr create \
             --title "chore: bump Swift linter versions" \

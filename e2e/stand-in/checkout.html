@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stand-in checkout</title>
+    <style>
+      body {
+        font-family: -apple-system, system-ui, sans-serif;
+        margin: 16px;
+      }
+      button {
+        display: block;
+        width: 100%;
+        margin: 8px 0;
+        padding: 12px;
+        font-size: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Stand-in checkout</h1>
+    <!-- Flows match these lines by their exact text, so each marker is an element of its own. -->
+    <p id="handshake">stand-in-ready-pending</p>
+    <div id="controls"></div>
+    <ol id="log"></ol>
+    <script>
+      // A checkout page for the native E2E tests. It speaks the Embedded Checkout Protocol to
+      // the SDK the way checkout does, with the Web suite's synthetic checkout data.
+      // The SDK injects the consumer object: a WKScriptMessageHandler on iOS and an AndroidX
+      // WebMessageListener on Android. Both take a JSON string.
+      const consumer =
+        window.webkit?.messageHandlers?.EmbeddedCheckoutProtocolConsumer ??
+        window.EmbeddedCheckoutProtocolConsumer;
+      const pending = new Map();
+      let requestCount = 0;
+      let protocolVersion;
+
+      function mark(text) {
+        const item = document.createElement("li");
+        item.textContent = text;
+        document.getElementById("log").append(item);
+      }
+
+      function send(message) {
+        consumer.postMessage(JSON.stringify({ jsonrpc: "2.0", ...message }));
+      }
+
+      function notify(method, params) {
+        send({ method, params });
+        mark(`stand-in-sent-${method}`);
+      }
+
+      // Resolves with the response the SDK sent for this request.
+      function request(method, params) {
+        const id = `stand-in-${++requestCount}`;
+        const response = new Promise((resolve) => pending.set(id, resolve));
+        send({ id, method, params });
+        return response;
+      }
+
+      // The SDK answers through this global on both platforms, with the parsed message.
+      window.EmbeddedCheckoutProtocol = {
+        postMessage(message) {
+          const resolve = pending.get(message?.id);
+          if (!resolve) return;
+          pending.delete(message.id);
+          resolve(message);
+        },
+      };
+
+      // Use the negotiated version so the fixture survives SDK releases.
+      function checkoutResource(status = "incomplete") {
+        return {
+          ucp: { version: protocolVersion, payment_handlers: {} },
+          id: "checkout_test_1",
+          currency: "USD",
+          status,
+          line_items: [
+            {
+              id: "li_1",
+              item: { id: "variant_1", title: "Test Product", price: 2000 },
+              quantity: 1,
+              totals: [{ type: "total", amount: 2000 }],
+            },
+          ],
+          totals: [{ type: "total", amount: 2000 }],
+          links: [],
+        };
+      }
+
+      // Each scenario is one thing checkout does. A URL runs them in order after the
+      // handshake, as ?scenario=start,complete, and each also has a button on the page.
+      const scenarios = {
+        ready() {},
+        start() {
+          notify("ec.start", { checkout: checkoutResource() });
+        },
+        change() {
+          const checkout = checkoutResource();
+          checkout.line_items[0].quantity = 2;
+          checkout.line_items[0].totals[0].amount = 4000;
+          checkout.totals[0].amount = 4000;
+          notify("ec.line_items.change", { checkout });
+        },
+        complete() {
+          notify("ec.complete", {
+            checkout: {
+              ...checkoutResource("completed"),
+              order: {
+                id: "order_test_1",
+                permalink_url: "https://checkout.example.test/orders/order_test_1",
+              },
+            },
+          });
+        },
+        error() {
+          notify("ec.error", {
+            error: {
+              ucp: { version: protocolVersion, status: "error" },
+              messages: [
+                {
+                  type: "error",
+                  code: "invalid_cart",
+                  content: "The cart is no longer valid.",
+                  severity: "unrecoverable",
+                },
+              ],
+            },
+          });
+        },
+        async openLink() {
+          const response = await request("ec.window.open_request", {
+            url: "https://checkout.example.test/policies/refund-policy",
+          });
+          mark(`stand-in-open-link-${response.result?.ucp?.status ?? "error"}`);
+        },
+      };
+
+      async function run(names) {
+        for (const name of names) {
+          const scenario = scenarios[name];
+          if (scenario) {
+            await scenario();
+          } else {
+            mark(`stand-in-unknown-scenario-${name}`);
+          }
+        }
+      }
+
+      async function handshake() {
+        const handshakeMarker = document.getElementById("handshake");
+        if (!consumer) {
+          handshakeMarker.textContent = "stand-in-no-kit";
+          return false;
+        }
+
+        const response = await request("ec.ready", { delegate: ["window.open"] });
+        if (response.result?.ucp?.status !== "success") {
+          handshakeMarker.textContent = "stand-in-ready-failed";
+          return false;
+        }
+
+        protocolVersion = response.result.ucp.version;
+        handshakeMarker.textContent = "stand-in-ready-answered";
+        return true;
+      }
+
+      for (const name of Object.keys(scenarios)) {
+        const button = document.createElement("button");
+        button.textContent = `stand-in-${name}`;
+        button.addEventListener("click", () => run([name]));
+        document.getElementById("controls").append(button);
+      }
+
+      const requested = new URL(location.href).searchParams.get("scenario") ?? "ready";
+      handshake().then((answered) => answered && run(requested.split(",").filter(Boolean)));
+    </script>
+  </body>
+</html>

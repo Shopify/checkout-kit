@@ -1,10 +1,12 @@
 package com.shopify.checkoutkit.androiddemo.e2e
 
+import androidx.activity.ComponentActivity
 import com.shopify.checkoutkit.androiddemo.cart.CartViewModel
 import com.shopify.checkoutkit.androiddemo.common.ID
 import com.shopify.checkoutkit.androiddemo.common.navigation.Screen
 import com.shopify.checkoutkit.androiddemo.products.product.data.ProductRepository
 import com.shopify.checkoutkit.androiddemo.settings.PreferencesManager
+import com.shopify.checkoutkit.checkout.ShopifyCheckout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.koin.core.component.KoinComponent
@@ -13,7 +15,7 @@ import timber.log.Timber
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class E2ESampleAppTarget : E2ECommandTarget, KoinComponent {
+class E2ESampleAppTarget(private val activity: ComponentActivity) : E2ECommandTarget, KoinComponent {
     private val cartViewModel: CartViewModel by inject()
     private val preferencesManager: PreferencesManager by inject()
     private val productRepository: ProductRepository by inject()
@@ -51,6 +53,10 @@ class E2ESampleAppTarget : E2ECommandTarget, KoinComponent {
 
     override suspend fun showCart() {
         E2ENavigation.go(Screen.Cart)
+    }
+
+    override suspend fun presentCheckout(url: String) {
+        ShopifyCheckout.present(checkoutUrl = url, context = activity) {}
     }
 
     override suspend fun report(failure: String) {

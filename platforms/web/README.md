@@ -560,7 +560,9 @@ shopify-checkout {
 
 While a popup is open the component renders a `<dialog>` scrim over the host
 page, with a "Continue your purchase in the checkout window" link and a close
-button. If the browser blocks the window, the scrim instead says "Your browser
+button. Clicking anywhere else on the scrim brings the checkout window back to
+the front; clicks on content you put in its `overlay` slot are left to that
+content. If the browser blocks the window, the scrim instead says "Your browser
 blocked the checkout window from opening." with an "Open checkout" button that
 tries again. Hide it by either:
 
@@ -585,9 +587,9 @@ element. Event payloads are available in `event.detail`.
 | `start`    | `{checkout}`   | Checkout has loaded and is interactive. |
 | `update`   | `{checkout}`   | A change to line items, fulfillment, totals, or checkout messages produces a different checkout snapshot. |
 | `complete` | `{checkout}`   | The buyer completed the order successfully. |
-| `error`    | `{error}`      | Checkout could not open or reported a terminal error, exposed as `{code, message}`. Protocol errors close the session after this event; opening failures close a previous presentation first. |
-| `close`    | `null`         | The open session ended through `close()`, overlay dismissal, or detection of a popup the buyer closed. If the browser blocked the window, no `start` precedes it. |
-| `blocked`  | `{code}`       | The browser blocked the checkout window, with `code` set to `"popup_blocked"`. Fires on every blocked attempt, whether or not the overlay is shown. |
+| `error`    | `{error}`      | Checkout could not open or reported a terminal error, exposed as `{code, message}`. See [Error handling](#error-handling) for recovery actions. Protocol errors close the session after this event; opening failures close a previous presentation first. |
+| `close`    | `null`         | The open session ended through `close()`, overlay dismissal, detection of a popup the buyer closed, or `open()` replacing it. Fires once for each checkout, except a blocked one the buyer retries or one that emits `error` because it couldn't open. If the browser blocked the window, no `start` precedes it. |
+| `blocked`  | `{code}`       | The browser blocked the checkout window, with `code` set to `"popup_blocked"`. Fires on every blocked attempt, whether or not the overlay is shown, unless the page closes or replaces that checkout as the overlay opens. |
 
 `start`, `update`, and `complete` carry a Checkout Kit `Checkout` snapshot in
 `event.detail.checkout`. It preserves checkout data, including unknown
@@ -632,7 +634,8 @@ An empty, malformed, or non-HTTPS `src`, or a failure to open the checkout
 presentation, emits `error` with code `sdk_error` instead of throwing. Opening
 failures close any previous presentation before reporting the error, and
 `checkout.error` exposes that failure. A browser-blocked popup continues to emit
-the separate `blocked` event and keeps its retry overlay open.
+the separate `blocked` event and keeps its retry overlay open until the buyer or
+page closes or replaces it.
 
 Before opening checkout, the component verifies that the browser supports Shadow
 DOM, native dialogs, and abortable event listeners. If a required capability is
@@ -742,6 +745,23 @@ an event map instead of the incomplete `UniversalCheckoutEventType` and
 `ShopifyCheckoutEventMap['blocked']['detail']['code']`. Tests that simulate an
 event can dispatch a native `CustomEvent` with the corresponding detail.
 
+## Error handling
+
+Listen for `error` on the `<shopify-checkout>` element. Use
+`event.detail.error.code` for recovery and analytics. Use
+`event.detail.error.message` for diagnostic logging.
+
+| `ShopifyCheckoutErrorCode` | Meaning | Suggested app action |
+| --- | --- | --- |
+| `storefront_password_required` | The storefront is password protected. | Treat this checkout URL as unavailable until storefront password protection has been disabled. |
+| `customer_account_required` | Checkout requires a customer account unavailable to this session. | Prompt the customer to authenticate, then retry. |
+| `cart_expired` | The cart or checkout session is no longer available. | Create a new cart and retry. |
+| `cart_completed` | The cart has already completed checkout. | Clear or create a new cart. |
+| `invalid_cart` | The cart cannot continue checkout. | Create a new cart and retry. |
+| `unsupported_browser` | The browser lacks support for Shadow DOM, native dialogs, or abortable event listeners. | Offer a direct link to the checkout URL. |
+| `sdk_error` | An internal Checkout Kit error has occurred (e.g. `src` is not a valid HTTPS checkout URL). | Log diagnostic context and offer a browser fallback. |
+| `unknown` | An unexpected error occurred. | Log diagnostic context and offer a browser fallback. |
+
 ## Explore the sample app
 
 See the [`sample/`](https://github.com/Shopify/checkout-kit/tree/main/platforms/web/sample) directory for a small Vite playground that mounts
@@ -763,11 +783,15 @@ Please see [guidelines and instructions](../../.github/CONTRIBUTING.md).
 
 The approved public interface lives in [`api/`](./api): the bundled TypeScript
 declarations and the package export map. From the repository root, run
-`dev web api check` to build and compare it, or run `pnpm api:check` from this
+`pnpm --dir platforms/web api:check` to build and compare it, or run `pnpm api:check` from this
 directory. Package verification also checks the declarations after a build.
 Any addition, removal, or change fails, including new type-only exports and
 new import paths. Documentation is preserved; only line endings and generated
 bundler markers are normalized.
+
+The same check enforces camelCase on JavaScript properties exposed to merchants,
+including nested event details and callback inputs and results. A casing error
+fails verification even when the declarations match the approved baseline.
 
 The check prints a diff and writes a proposal to `build/api/`; it never modifies
 `api/`. A contract mismatch exits with a failure after writing that proposal.

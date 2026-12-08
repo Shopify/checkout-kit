@@ -2,6 +2,8 @@
 # Install a CI-built app and run its matrix-selected flows on this worker.
 set -euo pipefail
 
+source "$(dirname "$0")/bitrise_ci_helpers"
+
 target="${1:?target is required}"
 app_path="${2:?built app path is required}"
 case "$target" in
@@ -11,6 +13,7 @@ case "$target" in
     ;;
   swift-ios|react-native-ios)
     export E2E_DEVICE_ID="${CURRENT_SIMULATOR_UUID:?iOS simulator must be booted}"
+    e2e_prepare_ios_keyboard
     xcrun simctl install "$E2E_DEVICE_ID" "$app_path"
     ;;
   *) echo "Unsupported prebuilt E2E target: $target" >&2; exit 1 ;;

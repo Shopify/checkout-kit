@@ -1,4 +1,5 @@
 package com.shopify.checkoutkit.internal.telemetry
+import android.content.Context
 import android.webkit.WebViewClient.ERROR_CONNECT
 import android.webkit.WebViewClient.ERROR_HOST_LOOKUP
 import android.webkit.WebViewClient.ERROR_IO
@@ -20,9 +21,10 @@ private interface CheckoutTelemetryClient : CheckoutTelemetryRecording {
     fun shutdown()
 }
 
-private class DefaultCheckoutTelemetryRecorder : CheckoutTelemetryClient {
+private class DefaultCheckoutTelemetryRecorder(context: Context) : CheckoutTelemetryClient {
     private val telemetry = CheckoutKitTelemetry(
         sdkVersion = BuildConfig.SDK_VERSION,
+        context = context,
         platform = if (ShopifyCheckout.configuration.platform is Platform.ReactNative) {
             TelemetryPlatform.ReactNativeAndroid
         } else {
@@ -73,27 +75,25 @@ internal object CheckoutTelemetry {
     @Volatile
     private var recorderOverride: CheckoutTelemetryRecording? = null
 
-    val recorder: CheckoutTelemetryRecording
-        get() {
+    fun recorder(context: Context): CheckoutTelemetryRecording {
+        if (!ShopifyCheckout.configuration.telemetry.enabled) {
+            return NoOpCheckoutTelemetryRecorder
+        }
+        return recorderOverride ?: configuredRecorder ?: synchronized(lock) {
+            // Re-check under the lock so a concurrent disable() cannot race a
+            // recorder creation that would keep exporting after opt-out.
             if (!ShopifyCheckout.configuration.telemetry.enabled) {
-                return NoOpCheckoutTelemetryRecorder
-            }
-            recorderOverride?.let { return it }
-            configuredRecorder?.let { return it }
-            return synchronized(lock) {
-                // Re-check under the lock so a concurrent disable() cannot race a
-                // recorder creation that would keep exporting after opt-out.
-                if (!ShopifyCheckout.configuration.telemetry.enabled) {
-                    return NoOpCheckoutTelemetryRecorder
-                }
+                NoOpCheckoutTelemetryRecorder
+            } else {
                 recorderOverride
                     ?: configuredRecorder
-                    ?: runCatching { DefaultCheckoutTelemetryRecorder() }
+                    ?: runCatching { DefaultCheckoutTelemetryRecorder(context) }
                         .getOrNull()
                         ?.also { configuredRecorder = it }
                     ?: NoOpCheckoutTelemetryRecorder
             }
         }
+    }
 
     fun disable() {
         val recorder = synchronized(lock) {

@@ -2,6 +2,14 @@
 
 All implementations use the following OTLP resource attributes:
 
+- `build_type`: `development`, `production`, or `unknown`. Android uses the
+  host app's debuggable flag, or `unknown` if it cannot read the flags.
+  Swift uses the SDK's `DEBUG` compilation condition,
+  which follows the host configuration in a standard source build. React Native
+  inherits its native SDK's value. On Web, the consuming bundler's `NODE_ENV`
+  selects `development` (including `test`) or `production`. Other values,
+  an unavailable build mode, and the standalone CDN script yield `unknown`.
+  SDK versions released before this attribute was introduced omit it.
 - `service.name`: `checkout-kit`
 - `service.version`: the Checkout Kit release version
 - `telemetry.sdk.language`: `java`, `swift`, or `webjs`
@@ -11,7 +19,8 @@ All implementations use the following OTLP resource attributes:
 
 Every metric includes these closed identity attributes:
 
-- `product`: `checkout_kit`, `accelerated_checkouts`, or `customer_auth`
+- `product`: `checkout_kit`, `accelerated_checkouts`, `customer_auth`,
+  `shop_pay`, or `universal_checkout`
 - `platform`: `android`, `swift`, `web`, `react-native-android`, or
   `react-native-swift`
 
@@ -29,6 +38,11 @@ hosts multiple entry points; Kotlin and TypeScript host a single product each
 and keep the constructor-fixed default for their own metrics. A Web component
 that records its own metrics sets `product` on each one.
 
+On Web, each component creates its own client with its own product:
+`<shopify-checkout>` sends `checkout_kit`, `<shopify-universal-checkout>` sends
+`universal_checkout`, and `<shop-pay>` sends `shop_pay`. Only Web sends
+`shop_pay` and `universal_checkout`.
+
 ## Metrics
 
 ### `checkout_kit_error`
@@ -40,6 +54,8 @@ Attributes:
 - `category`: `http`, `navigation`, `protocol`, `render_process`, or `unknown`
 - `stage`: `initialization`, `load`, `message`, or `presentation`
 - `code`: a bounded platform-independent code, falling back to `unknown`
+- `reason`: an optional, bounded cause that further describes the error code.
+  Error paths without a defined reason mapping omit this attribute.
 - `retryable`: `true` when the failure is of a transient class that could in
   principle be retried. It does not imply the SDK attempted a retry; actual
   attempts are reported by `checkout_kit_navigation_retry` and marked with
@@ -133,10 +149,22 @@ A lost background preload keep-alive is recorded as
 `category=navigation`, `stage=load`, `code=connection_lost`,
 `retryable=false`, and `is_retry=false`.
 
-A terminal `ec.error` protocol message is recorded as `category=protocol`,
-`stage=message`, `code=terminal_error`, and `retryable=false`. A malformed terminal
-payload additionally records `checkout_kit_protocol_decode_error` with
-`method=ec.error`.
+Each accepted terminal `ec.error` records one error with `category=protocol`,
+`stage=message`, `code=terminal_error`, and `retryable=false`. The `reason`
+comes from the first unrecoverable error message, falling back to the first
+error message. Recognized values are `cart_completed`, `cart_expired`,
+`invalid_cart`, `storefront_password_required`, `customer_account_required`,
+and `unrecoverable_failure`. Matching is case-insensitive. Missing, malformed,
+and unrecognized reasons map to `unknown`. Older SDKs omit `reason`.
+Filter on `code=terminal_error` to count terminal errors across SDK versions
+and group by `reason` for the breakdown.
+
+When an SDK recognizes `ec.error` but cannot decode its payload, it records
+`checkout_kit_protocol_decode_error` with `method=ec.error`. The Web
+`<shopify-checkout>` element drops that notification after recording the decode
+error. Native SDKs and the multi-checkout Web elements also record
+`code=terminal_error` with `reason=unknown` when they accept the malformed
+notification as a terminal failure.
 
 A checkout window the browser blocks on web is recorded as
 `category=navigation`, `stage=presentation`, `code=blocked`,

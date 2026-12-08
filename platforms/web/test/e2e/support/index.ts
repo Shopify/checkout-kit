@@ -1,8 +1,10 @@
 export {
+  changedFulfillment,
   checkoutId,
   checkoutOrigin,
   checkoutSrc,
   orderId,
+  partnerOrigin,
   startedCheckout,
 } from "./checkout-fixture";
 export { CheckoutHostPage } from "./checkout-host-page";

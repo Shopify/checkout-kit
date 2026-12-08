@@ -1,8 +1,12 @@
 [
   "dist/chunks/checkout.types.d.ts",
+  "dist/chunks/host.js",
+  "dist/chunks/host.js.map",
   "dist/chunks/index.d.ts",
   "dist/chunks/index2.d.ts",
   "dist/chunks/index3.d.ts",
+  "dist/chunks/launch.js",
+  "dist/chunks/launch.js.map",
   "dist/chunks/shop-pay.js",
   "dist/chunks/shop-pay.js.map",
   "dist/chunks/shopify-checkout.js",

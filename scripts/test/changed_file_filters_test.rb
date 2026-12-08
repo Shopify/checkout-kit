@@ -101,7 +101,7 @@ class ChangedFileFiltersTest < Minitest::Test
   end
 
   def test_common_rn_infrastructure_selects_all_rn_jobs
-    assert_equal ["reactNative", "reactNativeAndroid", "reactNativeSwift"], github_areas([".github/workflows/rn-lint.yml"])
+    assert_equal ["reactNative", "reactNativeAndroid"], github_areas([".github/workflows/rn-lint.yml"])
   end
 
   def test_rn_component_changes_select_js_and_android_rn_jobs
@@ -116,7 +116,8 @@ class ChangedFileFiltersTest < Minitest::Test
   def test_ios_only_rn_changes_skip_android_rn_jobs
     [
       "platforms/react-native/ios/ShopifyCheckoutKit.swift",
-      "platforms/react-native/sample/ios/Podfile.lock",
+      "platforms/react-native/sample/ios/project.yml",
+      "platforms/react-native/sample/ios/Package.resolved",
       "platforms/react-native/test/rct-integration-app/RCTIntegrationApp/AppDelegate.swift",
       "platforms/react-native/RNShopifyCheckoutKit.podspec"
     ].each do |path|
@@ -137,20 +138,20 @@ class ChangedFileFiltersTest < Minitest::Test
     end
   end
 
-  def test_only_rn_swift_inputs_select_rn_swift_lint
+  def test_only_rn_swift_inputs_match_the_swift_lint_filter
     [
       "platforms/react-native/ios/ShopifyCheckoutKit.swift",
       "platforms/react-native/test/rct-integration-app/RCTIntegrationApp/AppDelegate.swift",
       "platforms/react-native/.swiftlint.yml"
     ].each do |path|
-      assert_includes github_areas([path]), "reactNativeSwift", path
+      assert @filters.match?("reactNativeSwift", [path]), path
     end
     [
       "platforms/react-native/src/index.ts",
       "platforms/react-native/android/build.gradle",
       "protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/typescript/models.ts"
     ].each do |path|
-      refute_includes github_areas([path]), "reactNativeSwift", path
+      refute @filters.match?("reactNativeSwift", [path]), path
     end
   end
 
@@ -162,6 +163,35 @@ class ChangedFileFiltersTest < Minitest::Test
       github_areas(["#{root}/languages/typescript/models.ts"])
     assert_equal ["android", "swift", "reactNative", "reactNativeAndroid", "web", "protocol"],
       github_areas(["#{root}/scripts/generate_models.sh"])
+  end
+
+  def test_embedded_protocol_changes_select_the_web_and_their_own_checks
+    root = "protocols/universal-commerce-protocol/embedded-protocol"
+    %w[
+      languages/typescript/src/peer.ts
+      languages/typescript/src/generated/host.ts
+      services/shop_pay.host.openrpc.json
+      scripts/generate_typescript.mjs
+      source-lock.json
+      package.json
+    ].each do |path|
+      assert_equal ["web", "embeddedProtocol"], github_areas(["#{root}/#{path}"]), path
+    end
+  end
+
+  def test_embedded_protocol_documentation_selects_no_jobs
+    assert_empty github_areas(["protocols/universal-commerce-protocol/embedded-protocol/README.md"])
+  end
+
+  def test_embedded_protocol_and_embedded_checkout_protocol_select_only_their_own_checks
+    refute_includes github_areas(["protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/typescript/models.ts"]), "embeddedProtocol"
+    ["android", "swift", "reactNative", "reactNativeAndroid", "protocol"].each do |area|
+      refute_includes github_areas(["protocols/universal-commerce-protocol/embedded-protocol/languages/typescript/src/peer.ts"]), area
+    end
+  end
+
+  def test_embedded_protocol_workflow_selects_its_own_checks
+    assert_equal ["embeddedProtocol"], github_areas([".github/workflows/embedded-protocol-test.yml"])
   end
 
   def test_docs_only_changes_select_no_platform_jobs

@@ -7,7 +7,7 @@ REPO_ROOT = File.expand_path("..", __dir__)
 FIX_COMMAND = "./scripts/check_gemfile_lock_alignment --fix"
 
 def problems_by_lockfile
-  expected_bundler = GemfileLockAlignment.default_bundler_version
+  expected_bundler = GemfileLockAlignment::BUNDLER_VERSION
 
   GemfileLockAlignment.tracked_lockfiles(REPO_ROOT).each_with_object({}) do |path, memo|
     expected_ruby = GemfileLockAlignment.expected_ruby_version(File.dirname(path))
@@ -34,15 +34,11 @@ end
 def regenerate(path)
   dir = File.dirname(path)
   relative_dir = dir.delete_prefix("#{REPO_ROOT}/")
-  bundler = GemfileLockAlignment.default_bundler_version
+  bundler = GemfileLockAlignment::BUNDLER_VERSION
 
   puts "Regenerating #{path.delete_prefix("#{REPO_ROOT}/")} (Bundler #{bundler})..."
-  File.write(path, GemfileLockAlignment.without_footer(File.read(path)))
-
-  Dir.chdir(dir) do
-    system("bundle", "_#{bundler}_", "update", "--bundler=#{bundler}") ||
-      abort("Failed to regenerate lockfile in #{relative_dir}; run `bundle update --bundler=#{bundler}` there manually.")
-  end
+  system("bundle", "update", "--ruby", "--bundler=#{bundler}", chdir: dir) ||
+    abort("Failed to update the Ruby and Bundler versions in #{relative_dir}.")
 end
 
 def run_fix
@@ -67,7 +63,7 @@ end
 def run_check
   problems = problems_by_lockfile
   if problems.empty?
-    puts "All tracked Gemfile.lock files are aligned with .ruby-version and the Ruby's default Bundler."
+    puts "All tracked Gemfile.lock files are aligned with .ruby-version and project Bundler."
     return 0
   end
 

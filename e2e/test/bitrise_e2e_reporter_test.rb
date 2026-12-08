@@ -1,10 +1,18 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require_relative "support/reporter_test_client"
 require "open3"
 require_relative "../lib/bitrise_e2e_reporter"
 
 class BitriseE2EReporterTest < Minitest::Test
+  def expected_lookup_paths
+    [
+      "/repos/example/repo/commits/abc123/check-runs?check_name=ci%2Fbitrise%2Fci-ios%2Fpr&filter=latest&per_page=100",
+      "/repos/example/repo/issues/1/comments?per_page=100&page=1",
+    ]
+  end
+
   def stage(name, status = "succeeded", slug = "build-slug")
     {"name" => name, "status" => {"Name" => status}, "external_id" => slug}
   end
@@ -186,21 +194,22 @@ class BitriseE2EReporterTest < Minitest::Test
   end
 
   def test_publishing_updates_the_sticky_comment_with_both_pipeline_links_in_the_footer
-    client = Minitest::Mock.new
-    client.expect(:get, {"check_runs" => [{"id" => 1, "name" => "ci/bitrise/ci-ios/pr", "head_sha" => "abc123",
-      "app" => {"slug" => "bitrise"}, "details_url" => "https://example.com/ios"}]},
-      ["/repos/example/repo/commits/abc123/check-runs?check_name=ci%2Fbitrise%2Fci-ios%2Fpr&filter=latest&per_page=100"])
-    client.expect(:post_json, {}) { |path, payload| path == "/repos/example/repo/check-runs" && payload[:conclusion] == "success" }
-    client.expect(:get, [{"id" => 42, "body" => E2EGitHubReporter::COMMENT_MARKER}], ["/repos/example/repo/issues/1/comments?per_page=100&page=1"])
-    client.expect(:patch_json, {}) do |path, payload|
-      assert_equal "/repos/example/repo/issues/comments/42", path
-      assert_match(/\*\*Bitrise:\*\* \[E2E\]\(https:\/\/example.com\/pipeline\) · \[iOS CI\]\(https:\/\/example.com\/ios\)\z/, payload[:body])
-      assert_equal 1, payload[:body].scan("https://example.com/pipeline").length
-      true
-    end
+    client = ReporterTestClient.new(
+      repository: "example/repo",
+      check_runs: [{"id" => 1, "name" => "ci/bitrise/ci-ios/pr", "head_sha" => "abc123",
+        "app" => {"slug" => "bitrise"}, "details_url" => "https://example.com/ios"}],
+      comments: [{"id" => 42, "body" => E2EGitHubReporter::COMMENT_MARKER}],
+    )
 
     report(client: client).publish!
-    client.verify
+
+    assert_equal expected_lookup_paths, client.gets
+    assert_equal ["/repos/example/repo/check-runs"], client.posts.map(&:first)
+    assert_equal "success", client.posts.first.last.fetch(:conclusion)
+    assert_equal ["/repos/example/repo/issues/comments/42"], client.patches.map(&:first)
+    body = client.patches.first.last.fetch(:body)
+    assert_match(%r{\*\*Bitrise:\*\* \[E2E\]\(https://example.com/pipeline\) · \[iOS CI\]\(https://example.com/ios\)\z}, body)
+    assert_equal 1, body.scan("https://example.com/pipeline").length
   end
 
   def test_in_progress_comment_lists_selected_targets_as_running_with_install_links
@@ -219,15 +228,7 @@ class BitriseE2EReporterTest < Minitest::Test
   end
 
   def test_publishing_in_progress_creates_the_sticky_comment_without_a_check_run
-    client = Minitest::Mock.new
-    client.expect(:get, {"check_runs" => []},
-      ["/repos/example/repo/commits/abc123/check-runs?check_name=ci%2Fbitrise%2Fci-ios%2Fpr&filter=latest&per_page=100"])
-    client.expect(:get, [], ["/repos/example/repo/issues/1/comments?per_page=100&page=1"])
-    client.expect(:post_json, {}) do |path, payload|
-      assert_equal "/repos/example/repo/issues/1/comments", path
-      assert_includes payload[:body], "⏳ Running"
-      true
-    end
+    client = ReporterTestClient.new(repository: "example/repo")
 
     BitriseE2EReporter.new(
       applications: [{"id" => "swift-ios", "target" => "swift", "platform" => "ios"}],
@@ -237,7 +238,10 @@ class BitriseE2EReporterTest < Minitest::Test
       targets: targets, app_slug: "app-slug", branch: "branch", pipeline_url: "https://example.com/pipeline",
       client: client
     ).publish!
-    client.verify
+    assert_equal expected_lookup_paths, client.gets
+    assert_equal ["/repos/example/repo/issues/1/comments"], client.posts.map(&:first)
+    assert_includes client.posts.first.last.fetch(:body), "⏳ Running"
+    assert_empty client.patches
   end
 
   def test_missing_pipeline_urls_omit_the_footer

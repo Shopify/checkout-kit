@@ -50,6 +50,77 @@ describe("approved public API", () => {
     expect(await readdir(join(root, "api"))).toEqual(["exports.json", "index.d.ts"]);
   });
 
+  it("rejects snake_case in exported payloads even when the baseline matches", async () => {
+    const root = await fixture();
+    const files = {
+      "index.d.ts": `import type { Result } from "./payload.js";
+        export declare class Pickup {
+          onSearch?: (query: { address: { postal_code: string } }) => Promise<readonly Result[]>;
+        }`,
+      "payload.d.ts": `interface Wire { ready_label: string; unused_field: number; }
+        export type Result = Pick<Wire, "ready_label"> | { status: "not_found" };`,
+    };
+    for (const directory of ["dist", "api"]) {
+      for (const [name, text] of Object.entries(files)) {
+        await writeFile(join(root, directory, name), text);
+      }
+    }
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Pickup.onSearch.address.postal_code: use postalCode");
+    expect(result.stderr).toContain("Pickup.onSearch.ready_label: use readyLabel");
+    const report = JSON.parse(await readFile(join(root, "build/api-report.json"), "utf8"));
+    expect(report.changes).toEqual([]);
+    expect(report.casingViolations).toHaveLength(2);
+  });
+
+  it("only exempts the configured field and leaves dictionary keys, attributes and private members alone", async () => {
+    const root = await fixture();
+    const exports = { ".": "./src/index.ts" };
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({
+        name: "@example/checkout",
+        exports,
+        checkoutKit: { apiPropertyCasingExceptions: ["Legacy.cart_id"] },
+      }),
+    );
+    await writeFile(join(root, "api/exports.json"), `${JSON.stringify(exports, null, 2)}\n`);
+    const source = `interface Legacy { cart_id: string }
+      export declare class Button {
+        private secret_key: number;
+        legacy: Legacy;
+        'allowed-origins'?: string;
+        result: Record<string, readonly [{ cart_id: string }]>;
+        status: 'ready_for_complete';
+      }`;
+    for (const directory of ["api", "dist"])
+      await writeFile(join(root, directory, "index.d.ts"), source);
+    const result = check(root);
+    expect(result.status).toBe(1);
+    const report = JSON.parse(await readFile(join(root, "build/api-report.json"), "utf8"));
+    expect(report.casingViolations).toHaveLength(1);
+    expect(result.stderr).toContain("Button.result.cart_id: use cartId");
+  });
+
+  it("checks payloads reached through a recursive generic and a named event", async () => {
+    const root = await fixture();
+    const source = `interface Tree<T> { branch: Tree<readonly T[]>; value: T }
+      interface Wire { pickup_id: string; hidden_field: string }
+      interface Base { result: Tree<Partial<Wire>> }
+      interface Pickup extends Base { result: Tree<Pick<Wire, "pickup_id">> }
+      declare class ReadyEvent extends CustomEvent<Pickup> {}
+      interface Events { 'pickup-ready': ReadyEvent }
+      export type { Events };`;
+    for (const directory of ["api", "dist"])
+      await writeFile(join(root, directory, "index.d.ts"), source);
+    const result = check(root);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("pickup_id: use pickupId");
+    const report = JSON.parse(await readFile(join(root, "build/api-report.json"), "utf8"));
+    expect(report.casingViolations).toHaveLength(1);
+  });
+
   it.each([
     ["type-only export", `${declaration}export interface NewOptions { enabled: boolean; }\n`],
     [

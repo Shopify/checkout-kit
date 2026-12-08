@@ -83,7 +83,14 @@ class E2EMatrixToBrowserStackRunPlanTest < Minitest::Test
     run = plan(config: config).expand.first
 
     assert_equal ["launch", "preload"], run.fetch("include_tags")
-    assert_equal ["wip", "full"], run.fetch("exclude_tags")
+    assert_equal ["wip", "full", "stand-in"], run.fetch("exclude_tags")
+  end
+
+  # The stand-in checkout runs on the machine that runs Maestro, which real devices cannot reach.
+  def test_browserstack_runs_exclude_tests_that_need_the_stand_in_checkout
+    plan.expand.each do |run|
+      assert_includes run.fetch("exclude_tags"), "stand-in", run.fetch("id")
+    end
   end
 
   def test_application_config_matches_the_expanded_application_tags
@@ -92,7 +99,8 @@ class E2EMatrixToBrowserStackRunPlanTest < Minitest::Test
 
     assert_equal expanded.fetch("application_id"), application.fetch("application_id")
     assert_equal expanded.fetch("include_tags"), application.fetch("include_tags")
-    assert_equal expanded.fetch("exclude_tags"), application.fetch("exclude_tags")
+    # Local and Bitrise runs serve the stand-in checkout, so only BrowserStack runs exclude it.
+    assert_equal expanded.fetch("exclude_tags"), application.fetch("exclude_tags") + ["stand-in"]
   end
 
   def test_application_config_rejects_an_unknown_application

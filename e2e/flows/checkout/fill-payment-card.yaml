@@ -7,21 +7,20 @@ appId: ${E2E_APP_ID}
       FIELD_LABEL: "Card number"
       SCROLL_TO_FIELD: "true"
       TEXT_TO_INPUT: "${CARD_NUMBER}"
+      EXPECTED_TEXT: "${CARD_NUMBER_DISPLAY}"
 # On Android the keyboard can cover the next field; tapping its offscreen label
 # can leave the card number focused and send the expiration digits there instead.
 - runFlow: dismiss-active-field.yaml
 
-# Enter expiration in two pairs so Checkout has time to format the separator.
 - runFlow:
     file: fill-hosted-text-field.yaml
     env:
       FIELD_LABEL: "Expiration date \\(MM / YY\\)"
       SCROLL_TO_FIELD: "true"
-      TEXT_TO_INPUT: "1"
-- inputText: "2"
-- waitForAnimationToEnd
-- inputText: "3"
-- inputText: "0"
+      TEXT_TO_INPUT: "1230"
+      INPUT_CHUNKS: '["1", "2", "3", "0"]'
+      EXPECTED_TEXT: "12 / 30"
+      EMPTY_TEXT: "MM / YY"
 - runFlow: dismiss-active-field.yaml
 
 - runFlow:
@@ -40,10 +39,12 @@ appId: ${E2E_APP_ID}
         below:
           text: "^Security code$"
     commands:
-      - tapOn:
-          text: "^Name on card$"
-      - waitForAnimationToEnd
-      - inputText: "${CARD_HOLDER_NAME}"
+      - runFlow:
+          file: fill-hosted-text-field.yaml
+          env:
+            FIELD_LABEL: "Name on card"
+            SCROLL_TO_FIELD: "true"
+            TEXT_TO_INPUT: "${CARD_HOLDER_NAME}"
       - runFlow: dismiss-active-field.yaml
 
 # Validate every hosted field from the bottom up after input is complete.

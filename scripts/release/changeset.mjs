@@ -4,8 +4,8 @@
 //
 //   pnpm changeset <platform> [command] [options]
 //
-// After `version`, copies the new Swift or Android version into its native
-// declarations.
+// After a native platform's `version`, copies only that platform's version
+// into its native declarations. Web and React Native never sync native files.
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
 import {REPO_ROOT, syncVersions} from './sync-versions.mjs';
@@ -23,8 +23,8 @@ if (result.error) {
   console.error(`Cannot run Changesets (${result.error.code}). Run pnpm install first.`);
   process.exit(1);
 }
-if (result.status === 0 && args[0] === 'version') {
-  const updated = syncVersions();
+if (result.status === 0 && args[0] === 'version' && ['swift', 'android'].includes(platform)) {
+  const updated = syncVersions({platform});
   if (updated.length > 0) console.log(`Updated ${updated.join(', ')}`);
 }
 process.exit(result.status ?? 1);

@@ -50,6 +50,10 @@ struct E2ESampleAppTarget: E2ECommandTarget {
         sceneDelegate?.navigateTo(.cart)
     }
 
+    func presentCheckout(url: URL) async {
+        CheckoutCoordinator.shared?.present(checkout: url)
+    }
+
     func report(failure message: String) async {
         print("[E2E] \(message)")
     }

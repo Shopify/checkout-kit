@@ -75,19 +75,12 @@ Do not edit files in `app/build/generated/source/apollo/` by hand. Update `.grap
 
 ## Setup
 
-1. From the repo root or this platform directory, create or sync the shared
-   sample configuration:
+From the repository root, copy `.env.example` to `.env`, fill in your
+storefront values, then create or sync the sample configuration:
 
-   ```bash
-   dev up
-   ```
-
-   If you are not using `dev`, copy the repo-root `.env.example` to `.env`,
-   fill in local values, then run:
-
-   ```bash
-   scripts/setup_storefront_env
-   ```
+```bash
+scripts/setup_storefront_env
+```
 
 Optional values enable Customer Account API and buyer identity demo flows:
 
@@ -112,13 +105,13 @@ Open the project in Android Studio, sync Gradle, then build and run.
 2. Sync the generated platform config:
 
    ```sh
-   dev up
+   scripts/setup_storefront_env
    ```
 
 3. Download the schema. This introspects your store's Storefront API and writes `schema.graphqls` into `app/src/main/graphql/`.
 
    ```sh
-   dev apollo download_schema android
+   (cd platforms/android && ./scripts/apollo_download_schema)
    ```
 
 4. Update GraphQL operations in `app/src/main/graphql/` if the schema changed. For example, add a product field to `FetchProducts.graphql` before regenerating types:
@@ -138,13 +131,13 @@ Open the project in Android Studio, sync Gradle, then build and run.
 5. Regenerate Kotlin types with Apollo Kotlin. This reads the schema and `.graphql` files, then regenerates Kotlin code in `app/build/generated/source/apollo/`.
 
    ```sh
-   dev apollo codegen android
+   platforms/android/samples/CheckoutKitAndroidDemo/gradlew -p platforms/android/samples/CheckoutKitAndroidDemo :app:generateApolloSources
    ```
 
 6. Build and fix any compile errors from schema changes:
 
    ```sh
-   ./gradlew :app:assembleDebug
+   platforms/android/samples/CheckoutKitAndroidDemo/gradlew -p platforms/android/samples/CheckoutKitAndroidDemo :app:assembleDebug
    ```
 
 ## Key files

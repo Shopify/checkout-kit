@@ -3,11 +3,13 @@ package com.shopify.checkoutkit.checkout.telemetry
 import com.shopify.checkoutkit.internal.telemetry.CheckoutKitTelemetry
 import com.shopify.checkoutkit.internal.telemetry.CheckoutKitTelemetryConfiguration
 import com.shopify.checkoutkit.internal.telemetry.OtlpExporter
+import com.shopify.checkoutkit.internal.telemetry.TelemetryBuildType
 import com.shopify.checkoutkit.internal.telemetry.TelemetryConfirmationReachedMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryDecodeFailureType
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorCategory
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorCode
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorMetric
+import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorReason
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorStage
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationDurationMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationDurationResult
@@ -40,6 +42,7 @@ class CheckoutKitTelemetryTest {
                 sdkVersion = "1.2.3",
                 product = TelemetryProduct.AcceleratedCheckouts,
                 platform = TelemetryPlatform.ReactNativeAndroid,
+                buildType = TelemetryBuildType.Development,
             ),
             clock = { times.removeFirst() },
             transport = TelemetryTransport { endpoint, body ->
@@ -50,11 +53,12 @@ class CheckoutKitTelemetryTest {
             executor = executor,
         )
         val metric = TelemetryErrorMetric(
-            TelemetryErrorCategory.Http,
-            TelemetryErrorStage.Load,
-            TelemetryErrorCode.Server,
-            retryable = true,
+            TelemetryErrorCategory.Protocol,
+            TelemetryErrorStage.Message,
+            TelemetryErrorCode.TerminalError,
+            retryable = false,
             isRetry = true,
+            reason = TelemetryErrorReason.CartExpired,
         )
 
         telemetry.recordError(metric)
@@ -66,6 +70,9 @@ class CheckoutKitTelemetryTest {
         assertThat(request.body).contains("\"checkout_kit_error\"")
         assertThat(request.body).contains("\"asInt\":\"2\"")
         assertThat(request.body).contains(
+            "\"key\":\"build_type\",\"value\":{\"stringValue\":\"development\"}",
+            "\"key\":\"code\",\"value\":{\"stringValue\":\"terminal_error\"}",
+            "\"key\":\"reason\",\"value\":{\"stringValue\":\"cart_expired\"}",
             "\"key\":\"service.name\",\"value\":{\"stringValue\":\"checkout-kit\"}",
             "\"key\":\"service.version\",\"value\":{\"stringValue\":\"1.2.3\"}",
             "\"key\":\"telemetry.sdk.language\",\"value\":{\"stringValue\":\"java\"}",

@@ -5,37 +5,51 @@ import ShopifyCheckoutKit
 import SwiftUI
 import UIKit
 
+#if canImport(ShopifyAcceleratedCheckouts)
+    import ShopifyAcceleratedCheckouts
+#endif
+
 // MARK: - AcceleratedCheckout Components
 
 @available(iOS 16.0, *)
-class AcceleratedCheckoutConfiguration {
-    static let shared = AcceleratedCheckoutConfiguration()
-    var configuration: ShopifyAcceleratedCheckouts.Configuration?
-    var applePayConfiguration: ShopifyAcceleratedCheckouts.ApplePayConfiguration?
+final class AcceleratedCheckoutConfiguration: Sendable {
+    struct Snapshot: Equatable {
+        var configuration: ShopifyAcceleratedCheckouts.Configuration?
+        var applePayConfiguration: ShopifyAcceleratedCheckouts.ApplePayConfiguration?
 
-    var available: Bool {
-        if #available(iOS 16.0, *) {
-            return configuration != nil
-        } else {
-            return false
+        var available: Bool {
+            configuration != nil
+        }
+
+        var applePayAvailable: Bool {
+            available && applePayConfiguration != nil
         }
     }
 
-    var applePayAvailable: Bool {
-        if #available(iOS 16.0, *) {
-            return applePayConfiguration != nil
-        } else {
-            return false
+    static let shared = AcceleratedCheckoutConfiguration()
+    private let state = LockedValue(Snapshot())
+
+    var snapshot: Snapshot {
+        get { state.get() }
+        set { state.set(newValue) }
+    }
+
+    func update(configuration: ShopifyAcceleratedCheckouts.Configuration, applePayConfiguration: ShopifyAcceleratedCheckouts.ApplePayConfiguration?) {
+        state.update {
+            $0.configuration = configuration
+            if let applePayConfiguration {
+                $0.applePayConfiguration = applePayConfiguration
+            }
         }
     }
 }
 
 @objc(RCTAcceleratedCheckoutButtonsManager)
-class RCTAcceleratedCheckoutButtonsManager: RCTViewManager {
+public class RCTAcceleratedCheckoutButtonsManager: RCTViewManager {
     /// Internal property used in tests to simulate legacy devices
     internal var supported: Bool = true
 
-    override func view() -> UIView! {
+    override public func view() -> UIView! {
         if supported {
             if #available(iOS 16.0, *) {
                 return RCTAcceleratedCheckoutButtonsView()
@@ -46,7 +60,7 @@ class RCTAcceleratedCheckoutButtonsManager: RCTViewManager {
         return UIView()
     }
 
-    override static func requiresMainQueueSetup() -> Bool {
+    override public static func requiresMainQueueSetup() -> Bool {
         return true
     }
 }
@@ -54,7 +68,6 @@ class RCTAcceleratedCheckoutButtonsManager: RCTViewManager {
 @available(iOS 16.0, *)
 class RCTAcceleratedCheckoutButtonsView: UIView {
     private var hostingController: UIHostingController<AnyView>?
-    private var configuration: ShopifyAcceleratedCheckouts.Configuration?
     private weak var parentViewController: UIViewController?
     internal var instance: AcceleratedCheckoutButtons?
     private var checkoutIsActive = false
@@ -168,9 +181,6 @@ class RCTAcceleratedCheckoutButtonsView: UIView {
     }
 
     private func setupView() {
-        // Configuration will be set via a static method from the main module
-        configuration = AcceleratedCheckoutConfiguration.shared.configuration
-
         // Find the parent view controller
         DispatchQueue.main.async { [weak self] in
             self?.parentViewController = self?.findViewController()
@@ -217,7 +227,6 @@ class RCTAcceleratedCheckoutButtonsView: UIView {
     }
 
     @objc private func configurationUpdated() {
-        configuration = AcceleratedCheckoutConfiguration.shared.configuration
         updateView()
     }
 
@@ -266,10 +275,11 @@ class RCTAcceleratedCheckoutButtonsView: UIView {
     }
 
     private func updateView() {
+        let snapshot = AcceleratedCheckoutConfiguration.shared.snapshot
         let walletsEmpty = wallets != nil && shopifyWallets.isEmpty
 
         guard
-            let config = configuration,
+            let config = snapshot.configuration,
             let checkoutIdentifierDictionary = checkoutIdentifier as? [String: Any],
             !walletsEmpty
         else {
@@ -304,7 +314,7 @@ class RCTAcceleratedCheckoutButtonsView: UIView {
         let colorScheme: SwiftUI.ColorScheme = traitCollection.userInterfaceStyle == .dark ? .dark : .light
 
         // Attach config (and Apple Pay config if available)
-        if let applePayConfig = AcceleratedCheckoutConfiguration.shared.applePayConfiguration {
+        if let applePayConfig = snapshot.applePayConfiguration {
             view = AnyView(
                 buttons
                     .environment(\.shopifyAcceleratedCheckoutsConfiguration, config)

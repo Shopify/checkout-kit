@@ -1,5 +1,7 @@
 name: React Native — Run Jest Tests
 
+permissions: {}
+
 on:
   workflow_call:
   workflow_dispatch:

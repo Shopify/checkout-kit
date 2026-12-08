@@ -81,8 +81,9 @@ appId: ${E2E_APP_ID}
     when:
       visible: "^Phone$"
     commands:
-      - tapOn:
-          text: "^Phone$"
-      - waitForAnimationToEnd
-      - inputText: "${PHONE}"
-      - runFlow: dismiss-active-field.yaml
+      - runFlow:
+          file: fill-text-field.yaml
+          env:
+            LOCATOR: "^Phone$"
+            TEXT_TO_INPUT: "${PHONE}"
+            MATCH_DIGITS: "true"

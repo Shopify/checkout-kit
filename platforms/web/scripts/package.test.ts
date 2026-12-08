@@ -1,7 +1,7 @@
 // Verifies `dist/` and `dist-cdn/` via `pnpm verify` after `pnpm build`.
 // See vitest.package.config.ts.
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -118,9 +118,24 @@ describe("built distributions", () => {
     };
   }
 
-  it.each(["npm", "cdn"])("keeps production telemetry in the %s build", async (distribution) => {
+  it("preserves the NODE_ENV expression consumer bundlers replace in npm telemetry", async () => {
+    const telemetry = await readFile(join(distDir, "chunks/telemetry.js"), "utf8");
+    expect(telemetry).toMatch(/(?<![\w$.])process\.env\.NODE_ENV\b/);
+  });
+
+  it.each([
+    ["npm", "development", "development"],
+    ["npm", "production", "production"],
+    ["npm", "custom", "unknown"],
+    ["npm", null, "unknown"],
+    ["cdn", "development", "unknown"],
+  ])("exports %s telemetry with host NODE_ENV=%s as %s", async (distribution, mode, buildType) => {
     const urls = await distributionUrls();
     const result = runWithBrowser(`
+      const nodeProcess = process;
+      const mode = ${JSON.stringify(mode)};
+      if (mode === null) globalThis.process = undefined;
+      else process.env.NODE_ENV = mode;
       globalThis.HTMLDialogElement = window.HTMLDialogElement;
       globalThis.Event = window.Event;
       const requests = [];
@@ -145,6 +160,7 @@ describe("built distributions", () => {
       checkout.open();
       checkout.remove();
       await Promise.resolve();
+      globalThis.process = nodeProcess;
       return { requests, logs, errors };
     `);
 
@@ -152,7 +168,17 @@ describe("built distributions", () => {
       requests: [
         {
           url: "https://otlp-http-production.shopifysvc.com/v1/metrics",
-          body: expect.objectContaining({ resourceMetrics: expect.any(Array) }),
+          body: expect.objectContaining({
+            resourceMetrics: [
+              expect.objectContaining({
+                resource: {
+                  attributes: expect.arrayContaining([
+                    { key: "build_type", value: { stringValue: buildType } },
+                  ]),
+                },
+              }),
+            ],
+          }),
         },
       ],
       logs: [],

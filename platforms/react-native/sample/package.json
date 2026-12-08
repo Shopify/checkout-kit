@@ -8,17 +8,19 @@
     "clean:android": "(cd android && ./gradlew clean)",
     "build:android": "bash ./scripts/build_android",
     "release:android": "bash ./scripts/release_android",
-    "build:ios": "sh ./scripts/build_ios",
+    "build:ios": "bash ./scripts/build_ios",
     "lint": "pnpm run typecheck && eslint .",
     "format": "eslint . --fix",
     "ios": "bash ./scripts/ios",
     "start": "react-native start -- --reset-cache",
     "typecheck": "tsc --noEmit",
     "test:ios": "sh ./scripts/test_ios",
-    "test:android": "bash ./scripts/test_android"
+    "test:android": "bash ./scripts/test_android",
+    "spm": "bash ./scripts/spm"
   },
   "dependencies": {
     "@apollo/client": "^3.13.9",
+    "@noble/hashes": "2.0.1",
     "@react-navigation/bottom-tabs": "^7.4.6",
     "@react-navigation/native": "^7.5.0",
     "@react-navigation/native-stack": "^7.3.25",
@@ -29,13 +31,12 @@
     "react-native-config": "1.7.2",
     "react-native-dotenv": "^3.4.11",
     "react-native-encrypted-storage": "^4.0.3",
-    "react-native-nitro-modules": "^0.37.1",
-    "react-native-quick-base64": "^3.0.1",
-    "react-native-quick-crypto": "1.1.7",
+    "react-native-gesture-handler": "3.5.0",
+    "react-native-get-random-values": "2.1.0",
     "react-native-safe-area-context": "^5.10.1",
-    "react-native-screens": "4.28.0",
+    "react-native-screens": "5.0.0-beta.1",
     "react-native-vector-icons": "^10.3.0",
-    "react-native-webview": "^13.16.0"
+    "react-native-webview": "13.16.1"
   },
   "peerDependencies": {
     "@react-native/babel-preset": "*",
@@ -45,16 +46,10 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",
-    "@babel/plugin-proposal-nullish-coalescing-operator": "^7.18.6",
-    "@babel/plugin-proposal-optional-chaining": "^7.21.0",
-    "@babel/plugin-transform-arrow-functions": "^7.27.1",
-    "@babel/plugin-transform-shorthand-properties": "^7.23.3",
-    "@babel/plugin-transform-template-literals": "^7.29.7",
     "@babel/preset-env": "^7.20.0",
     "@babel/runtime": "^7.27.6",
     "@react-native-masked-view/masked-view": "^0.3.2",
     "@types/react-native-vector-icons": "^6.4.18",
-    "@types/setimmediate": "^1",
     "babel-plugin-module-resolver": "^5.0.0",
     "setimmediate": "^1.0.5"
   },

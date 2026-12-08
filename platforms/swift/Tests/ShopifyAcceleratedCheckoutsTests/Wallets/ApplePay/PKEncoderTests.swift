@@ -540,12 +540,12 @@ class PKEncoderTests: XCTestCase {
         XCTAssertEqual(address.province, "Test State")
     }
 
-    func testHandlesUSTerritoriesInCountryField() throws {
+    func testLocalizedTerritoryNameUsesISOCodeForProvince() throws {
         let contact = createMockContact(
             city: "San Juan",
             postalCode: "00900",
-            country: "PR",
-            isoCountryCode: "PR"
+            country: "Puerto Rico",
+            isoCountryCode: "pr"
         )
 
         let result = encoder.pkContactToAddress(contact: contact)

@@ -1335,6 +1335,9 @@ class CheckoutWebViewTests: XCTestCase {
         let error = try XCTUnwrap(mockDelegate.errorReceived)
         XCTAssertEqual(error.code, .cartCompleted)
         XCTAssertEqual(error.message, "Complete")
+        let metric = try XCTUnwrap(telemetryRecorder.errors.first { $0.category == .protocol })
+        XCTAssertEqual(metric.code, .terminalError)
+        XCTAssertEqual(metric.reason, .cartCompleted)
     }
 
     func testEcErrorWithTransportCodeMapsToUnknown() async throws {
@@ -1351,6 +1354,9 @@ class CheckoutWebViewTests: XCTestCase {
         let error = try XCTUnwrap(mockDelegate.errorReceived)
         XCTAssertEqual(error.code, .unknown)
         XCTAssertEqual(error.message, "HTTP request failed")
+        let metric = try XCTUnwrap(telemetryRecorder.errors.first { $0.category == .protocol })
+        XCTAssertEqual(metric.code, .terminalError)
+        XCTAssertEqual(metric.reason, .unknown)
     }
 
     func testEcErrorWithoutUnrecoverableErrorMapsToUnknown() async throws {
@@ -1366,6 +1372,9 @@ class CheckoutWebViewTests: XCTestCase {
         let error = try XCTUnwrap(mockDelegate.errorReceived)
         XCTAssertEqual(error.code, .unknown)
         XCTAssertEqual(error.message, "Embedded checkout reported a terminal error.")
+        let metric = try XCTUnwrap(telemetryRecorder.errors.first { $0.category == .protocol })
+        XCTAssertEqual(metric.code, .terminalError)
+        XCTAssertEqual(metric.reason, .invalidCart)
     }
 
     func testDuplicateEcErrorsDeliverLifecycleFailureOnce() async {
@@ -1383,6 +1392,7 @@ class CheckoutWebViewTests: XCTestCase {
         let protocolErrors = telemetryRecorder.errors.filter { $0.category == .protocol }
         XCTAssertEqual(protocolErrors.count, 1)
         XCTAssertEqual(protocolErrors.first?.code, .terminalError)
+        XCTAssertEqual(protocolErrors.first?.reason, .invalidCart)
     }
 
     func testHTTPPolicyCancellationDoesNotRecordDuplicateNavigationError() throws {

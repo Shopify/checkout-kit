@@ -35,8 +35,8 @@ The tradeoff is waiting for upstream releases and rerunning downstream CI.
    `package.json`. These are dependency
    versions; they do not have to match the RN package version.
 2. Make the wrapper changes, bump the manifest's own `version`, and update the
-   public API report with `dev rn api dump` if the API changed.
-3. Run normal checks against published dependencies, including `dev rn test android`.
+   public API report with `(cd platforms/react-native && pnpm module api:dump)` if the API changed.
+3. Run normal checks against published dependencies, including `(cd platforms/react-native && ./scripts/test_android)`.
    Require the [RN Android test workflow](https://github.com/Shopify/checkout-kit/actions/workflows/rn-test-android.yml)
    and [Android sample build](https://github.com/Shopify/checkout-kit/actions/workflows/rn-build-android.yml),
    along with the other required RN CI checks, to pass before merging. Run these
@@ -70,7 +70,7 @@ https://github.com/Shopify/checkout-kit/actions/workflows/rn-publish.yml.
 
 ## Develop ahead of a native release
 
-Use `dev rn test android --local` or `dev rn android --local` for early integration
+Use `(cd platforms/react-native && ./scripts/test_android --local)` or `(cd platforms/react-native && pnpm sample android --local)` for early integration
 on an unmerged branch. These commands publish the in-repo Kit and ECP to Maven
 Local. On that branch, the RN manifest's `checkoutKit.nativeSdkVersions.android`
 must match `checkoutKitAndroid` in `platforms/android/gradle/libs.versions.toml`

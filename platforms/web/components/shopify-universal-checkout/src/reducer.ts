@@ -1,5 +1,4 @@
-import type { ErrorResponse } from "@shopify/checkout-kit-core/checkout/types";
-import { toCheckoutError } from "@shopify/checkout-kit-core/checkout/models/error";
+import type { TelemetryErrorReason } from "@shopify/checkout-kit-core/checkout/telemetry";
 import type { UniversalCheckoutNotification, UniversalCheckoutResourceEventType } from "./protocol";
 import type {
   UniversalCheckoutErrorEventDetail,
@@ -27,7 +26,7 @@ export interface UniversalCheckoutReduction {
   /** Contiguous lifecycle groups, kept in wire order. */
   readonly events: readonly UniversalCheckoutLifecycleEvent[];
   /** Accepted ec.error members, independent of public event grouping. */
-  readonly acceptedTerminalErrors: number;
+  readonly acceptedTerminalReasons: readonly TelemetryErrorReason[];
 }
 
 /**
@@ -67,7 +66,7 @@ export class UniversalCheckoutReducer {
     // so a completion group needs at least one completed shop.
     const completionRevisions = new Set<number>();
     let sawSessionError = false;
-    let acceptedTerminalErrors = 0;
+    const acceptedTerminalReasons: TelemetryErrorReason[] = [];
 
     const append = (
       type: UniversalCheckoutLifecycleEvent["type"],
@@ -178,8 +177,7 @@ export class UniversalCheckoutReducer {
       }
 
       const { context } = notification;
-      const failure =
-        notification.source === "kit" ? notification.failure : mapProtocolError(notification.error);
+      const failure = Object.freeze(notification.error);
       const entry = Object.freeze({
         context: Object.freeze({ ...context }),
         ...(notification.checkout !== undefined && { checkout: notification.checkout }),
@@ -208,7 +206,7 @@ export class UniversalCheckoutReducer {
       } else {
         sawSessionError = true;
       }
-      acceptedTerminalErrors += 1;
+      acceptedTerminalReasons.push(notification.reason);
       append("error", context.revision, entry);
     }
 
@@ -228,7 +226,7 @@ export class UniversalCheckoutReducer {
                 detail: Object.freeze(group.entries) as UniversalCheckoutResourceEventDetail,
               },
         ),
-      acceptedTerminalErrors,
+      acceptedTerminalReasons,
     };
   }
 
@@ -263,10 +261,6 @@ export class UniversalCheckoutReducer {
     if (revision < lastRevision) return false;
     return true;
   }
-}
-
-export function mapProtocolError(error: ErrorResponse): UniversalCheckoutFailure {
-  return Object.freeze(toCheckoutError(error));
 }
 
 /** Structural equality compares public fields, excluding transport metadata. */

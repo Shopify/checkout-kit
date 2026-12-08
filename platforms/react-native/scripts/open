@@ -2,7 +2,6 @@
 # Opens platforms/react-native in the editor set by DEV_EDITOR in .dev.env at
 # the repo root, otherwise `open`. --ios and --android open the sample app's
 # native projects.
-# Usage: dev rn open [--ios|--android]
 
 set -e
 
@@ -25,7 +24,8 @@ case "${1:-}" in
     "${DEV_EDITOR:-open}" platforms/react-native
     ;;
   --ios)
-    xed platforms/react-native/sample/ios/CheckoutKitReactNativeDemo.xcworkspace
+    (cd platforms/react-native && pnpm sample spm)
+    xed platforms/react-native/sample/ios/CheckoutKitReactNativeDemo.xcodeproj
     ;;
   --android)
     open -a "Android Studio" platforms/react-native/sample/android

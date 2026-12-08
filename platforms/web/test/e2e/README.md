@@ -11,22 +11,25 @@ tokens, or `.env` values are needed to run the suite.
 From the repository root:
 
 ```sh
-dev up                   # Install dependencies and the matching Chromium browsers
-dev web e2e               # Build, typecheck the tests, then run Chromium
-dev web e2e --headed
-dev web e2e --ui
-dev web e2e report
+pnpm --dir platforms/web install --frozen-lockfile
+pnpm --dir platforms/web/test/e2e exec playwright install --with-deps chromium
+pnpm --dir platforms/web build
+pnpm --dir platforms/web/test/e2e typecheck
+pnpm --dir platforms/web/test/e2e test
+pnpm --dir platforms/web/test/e2e test --headed
+pnpm --dir platforms/web/test/e2e test --ui
+pnpm --dir platforms/web/test/e2e report
 ```
 
 The package is a member of the web pnpm workspace and uses
 `platforms/web/pnpm-lock.yaml`. For a web-only setup, install dependencies with
-`pnpm --dir platforms/web install --frozen-lockfile`, then run `dev web e2e install`.
+`pnpm --dir platforms/web install --frozen-lockfile`, then run `pnpm --dir platforms/web/test/e2e exec playwright install --with-deps chromium`.
 That command also provides targeted browser setup or recovery, including system
-dependencies on Linux. After Playwright updates, rerun `dev up` or
-`dev web e2e install` to install the matching browsers. Existing browser installs
+dependencies on Linux. After Playwright updates, rerun
+`pnpm --dir platforms/web/test/e2e exec playwright install --with-deps chromium` to install the matching browsers. Existing browser installs
 are reused when they match the installed Playwright version.
 Once the package is built, `pnpm --dir platforms/web/test/e2e test` runs without rebuilding.
-`dev web check` also includes the browser suite; `dev web format` formats its code.
+Run the browser suite alongside Web lint, unit tests and package verification; `(cd platforms/web && pnpm lint:js:fix && pnpm format)` formats its code.
 
 The fixture server binds to `127.0.0.1:4321`. Set `WEB_E2E_PORT` to use another port.
 Each run starts its own server and each test gets an isolated browser context.
@@ -38,8 +41,11 @@ Failures retain traces and screenshots in `test-results/`; the HTML report is in
 The presentation specs cover component registration, checkout URL negotiation,
 invalid URLs, popup presentation, and host/overlay closing. The protocol specs
 cover the `ec.ready` handshake, public `start`/`update`/`complete` events and
-snapshots, window delegation (including `mailto:`/`tel:` links and rejected schemes),
-and terminal errors. The Universal Checkout protocol
+snapshots (including delivery changes from `ec.fulfillment.change`), window delegation (including `mailto:`/`tel:` links and rejected schemes),
+and terminal errors. The lifecycle spec covers closing `<shopify-checkout>` with Escape or by
+closing the checkout window, opening it again after a close, calling `open()` while checkout is
+open, retrying a blocked popup from the overlay, and opening checkout after an invalid URL or a
+terminal error. The Universal Checkout protocol
 spec checks that Kit answers every batched `ec.ready` request and covers per-shop
 `start`/`update`/`complete` entries, an ejected shop's `error` alongside a sibling's
 completion, and host-owned closing. The Universal Checkout presentation spec covers
@@ -62,12 +68,22 @@ entry is retried with a fresh query string.
   do the same for `<shopify-universal-checkout>`.
 - `support/embedded-checkout-stub.ts` routes checkout requests to a blank popup, the
   synthetic protocol fixture, or the batched Universal Checkout fixture, selected with
-  `test.use({ checkoutStub: "blank" })` or `"universal"`.
+  `test.use({ checkoutStub: "blank" })` or `"universal"`. It serves the same checkout from a
+  second origin, `partner.example.test`, for the allowed-origins spec.
 - `support/checkout-fixture.ts` contains synthetic URLs and expected public checkout data.
 - `support/universal-checkout-fixture.ts` contains the Universal Checkout URL, shops, and
   expected public checkout data.
 - `tests/synthetic/presentation.spec.ts` uses blank popups to isolate presentation behavior.
+- `tests/synthetic/overlay-refocus.spec.ts` checks that clicks on the overlay, but not on its
+  buttons or on content a page slots in, ask the checkout window to come back to the front.
 - `tests/synthetic/protocol.spec.ts` exercises cross-origin protocol exchanges and public events.
+- `tests/synthetic/lifecycle.spec.ts` covers how `<shopify-checkout>` closes, reopens, retries
+  a blocked popup, and opens again after a failure.
+- `tests/synthetic/appearance.spec.ts` checks that each `appearance` reaches the popup URL.
+- `tests/synthetic/allowed-origins.spec.ts` moves checkout to a second origin and checks
+  that `allowed-origins` decides whether its messages reach the host page.
+- `tests/synthetic/target.spec.ts` checks where each `target` opens checkout.
+- `tests/synthetic/log-level.spec.ts` checks that messages below the `log-level` are not written.
 - `tests/synthetic/universal-checkout-protocol.spec.ts` exercises the batched Universal Checkout
   protocol and its public events.
 - `tests/synthetic/universal-checkout-presentation.spec.ts` covers how Universal Checkout

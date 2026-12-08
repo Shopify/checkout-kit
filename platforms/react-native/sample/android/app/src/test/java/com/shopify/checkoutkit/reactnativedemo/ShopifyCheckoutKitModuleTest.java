@@ -402,6 +402,30 @@ public class ShopifyCheckoutKitModuleTest {
   }
 
   @Test
+  public void testClearPreloadKeepsListenerForDeferredInvalidation() {
+    try (MockedStatic<ShopifyCheckout> nativeKit = Mockito.mockStatic(ShopifyCheckout.class)) {
+      String url = "https://example.com/checkout";
+      CheckoutPreload preload = mock(CheckoutPreload.class);
+      ArgumentCaptor<PreloadStateListener> listener =
+          ArgumentCaptor.forClass(PreloadStateListener.class);
+      nativeKit.when(() -> ShopifyCheckout.preload(
+          eq(url), eq(mockComponentActivity), any(PreloadStateListener.class))).thenReturn(preload);
+      shopifyCheckoutKitModule.preload(url, "preload-request");
+      nativeKit.verify(() -> ShopifyCheckout.preload(
+          eq(url), eq(mockComponentActivity), listener.capture()));
+
+      shopifyCheckoutKitModule.clearPreload();
+
+      nativeKit.verify(ShopifyCheckout::clearPreload);
+      Mockito.verifyNoInteractions(preload);
+      listener.getValue().onStateChanged(new PreloadState.Idle(PreloadState.IdleReason.Invalidated));
+      assertThat(shopifyCheckoutKitModule.preloadStateEvent)
+          .contains("\"requestId\":\"preload-request\"")
+          .contains("\"reason\":\"invalidated\"");
+    }
+  }
+
+  @Test
   public void testPreloadSerializesWebContentUnavailable() {
     try (MockedStatic<ShopifyCheckout> mockedShopifyCheckoutKit = Mockito
         .mockStatic(ShopifyCheckout.class)) {
@@ -481,26 +505,6 @@ public class ShopifyCheckoutKitModuleTest {
           assertThat(event.getString("reason")).isEqualTo(reasons[index]);
         }
       }
-    }
-  }
-
-  @Test
-  public void testCanInvalidatePreloadCache() {
-    try (MockedStatic<ShopifyCheckout> mockedShopifyCheckoutKit = Mockito
-        .mockStatic(ShopifyCheckout.class)) {
-      CheckoutPreload checkoutPreload = mock(CheckoutPreload.class);
-      mockedShopifyCheckoutKit
-          .when(() -> ShopifyCheckout.preload(
-              anyString(),
-              eq(mockComponentActivity),
-              any(PreloadStateListener.class)))
-          .thenReturn(checkoutPreload);
-
-      shopifyCheckoutKitModule.preload("https://shopify.com", "preload-request");
-      shopifyCheckoutKitModule.clearPreload();
-
-      verify(checkoutPreload).setListener(null);
-      mockedShopifyCheckoutKit.verify(ShopifyCheckout::clearPreload);
     }
   }
 

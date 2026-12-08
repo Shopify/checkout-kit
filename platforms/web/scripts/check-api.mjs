@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { checkPropertyCasing } from "./check-api-property-casing.mjs";
 
 // Preserve declarations and documentation; omit only generated bundler markers.
 export function normalizeDeclaration(source) {
@@ -115,6 +116,7 @@ export async function checkApi(root) {
     runId: Number(process.env.GITHUB_RUN_ID) || null,
     runAttempt: Number(process.env.GITHUB_RUN_ATTEMPT) || null,
     changes,
+    casingViolations: checkPropertyCasing(join(root, "dist"), manifest),
   };
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`);
   return report;
@@ -124,6 +126,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (process.argv.length !== 2)
     throw new Error("Usage: node check-api.mjs (from the package directory)");
   const report = await checkApi(process.cwd());
+  for (const violation of report.casingViolations) process.stderr.write(`${violation}\n`);
+  if (report.casingViolations.length) process.exitCode = 1;
   if (report.changes.length) {
     process.stderr.write(
       `${report.package}: the built API differs from the approved api/ contract.\n`,
@@ -133,7 +137,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       "Review the proposed declarations in build/api/. Do not update api/ without explicit approval.\n",
     );
     process.exitCode = 1;
-  } else {
+  } else if (!report.casingViolations.length) {
     process.stdout.write(`${report.package}: public API matches api/.\n`);
   }
 }

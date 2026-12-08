@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+#
+# Serves the stand-in checkout (e2e/stand-in) to one simulator or emulator.
+#
+# Source it and call stand_in_start PLATFORM DEVICE_ID, then stand_in_stop when the run
+# ends. Or run it to serve until interrupted, when you want to try the page by hand:
+#
+#   e2e/scripts/stand_in_checkout <ios|android> <device id>
+#
+# Both SDKs load only HTTPS checkout URLs, so each run makes a certificate authority and a
+# localhost certificate, and the device trusts the authority:
+#   - iOS simulators add it with `simctl keychain add-root-cert`.
+#   - Android emulators take it into the user certificate store, which needs `adb root`, so
+#     use an emulator image without Google Play. The Kotlin sample's debug build trusts user
+#     certificates through its network security config. `adb reverse` forwards the port.
+#
+# E2E_STAND_IN_PORT chooses the port (default 8456). Give concurrent runs their own ports,
+# because every iOS simulator shares the host's loopback interface.
+
+STAND_IN_DEFAULT_PORT=8456
+STAND_IN_PID=""
+STAND_IN_DIR=""
+STAND_IN_REVERSED_DEVICE=""
+
+stand_in_log() {
+  echo "[stand-in] $*" >&2
+}
+
+stand_in_make_certificate() {
+  local directory="$1"
+
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 \
+    -keyout "$directory/ca.key" -out "$directory/ca.pem" \
+    -subj "/CN=Checkout Kit E2E stand-in CA" \
+    -addext "basicConstraints=critical,CA:TRUE" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1 &&
+    openssl req -newkey rsa:2048 -nodes \
+      -keyout "$directory/server.key" -out "$directory/server.csr" \
+      -subj "/CN=localhost" >/dev/null 2>&1 &&
+    printf '%s\n' \
+      "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:::1" \
+      "basicConstraints=critical,CA:FALSE" \
+      "keyUsage=critical,digitalSignature,keyEncipherment" \
+      "extendedKeyUsage=serverAuth" >"$directory/server.ext" &&
+    openssl x509 -req -days 2 -in "$directory/server.csr" \
+      -CA "$directory/ca.pem" -CAkey "$directory/ca.key" -CAcreateserial \
+      -extfile "$directory/server.ext" -out "$directory/server.pem" >/dev/null 2>&1
+}
+
+# Adds the authority to the user store as KeyChain would, under its old-style subject hash.
+stand_in_trust_android() {
+  local device="$1"
+  local certificate="$2"
+  local name
+  local store="/data/misc/user/0/cacerts-added"
+
+  name="$(openssl x509 -in "$certificate" -noout -subject_hash_old).0"
+
+  if ! adb -s "$device" root >/dev/null 2>&1; then
+    stand_in_log "adb root failed on $device. Use an emulator image without Google Play."
+    return 1
+  fi
+  adb -s "$device" wait-for-device
+  # adbd restarts as root; wait until it answers as root.
+  for _ in $(seq 1 30); do
+    [ "$(adb -s "$device" shell id -u 2>/dev/null | tr -d '\r')" = 0 ] && break
+    sleep 1
+  done
+
+  adb -s "$device" push "$certificate" "/data/local/tmp/$name" >/dev/null 2>&1 &&
+    adb -s "$device" shell "mkdir -p $store &&
+      cp /data/local/tmp/$name $store/$name &&
+      rm /data/local/tmp/$name &&
+      chown -R system:system $store &&
+      chmod 755 $store &&
+      chmod 644 $store/$name &&
+      restorecon -R $store" >/dev/null 2>&1
+}
+
+stand_in_wait_until_serving() {
+  local url="$1"
+
+  for _ in $(seq 1 50); do
+    curl --silent --fail --cacert "$STAND_IN_DIR/ca.pem" "$url/health" >/dev/null 2>&1 && return 0
+    if ! kill -0 "$STAND_IN_PID" 2>/dev/null; then
+      stand_in_log "The server exited. Log:"
+      cat "$STAND_IN_DIR/server.log" >&2
+      return 1
+    fi
+    sleep 0.2
+  done
+
+  stand_in_log "The server did not answer at $url. Log:"
+  cat "$STAND_IN_DIR/server.log" >&2
+  return 1
+}
+
+stand_in_start() {
+  local platform="${1:?platform (ios|android) is required}"
+  local device="${2:?device id is required}"
+  local script_dir
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+  E2E_STAND_IN_PORT="${E2E_STAND_IN_PORT:-$STAND_IN_DEFAULT_PORT}"
+  export E2E_STAND_IN_PORT
+  STAND_IN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/checkout-kit-e2e-stand-in.XXXXXX")"
+
+  if ! stand_in_make_certificate "$STAND_IN_DIR"; then
+    stand_in_log "openssl could not make the stand-in certificate."
+    return 1
+  fi
+
+  case "$platform" in
+    ios)
+      xcrun simctl keychain "$device" add-root-cert "$STAND_IN_DIR/ca.pem" || return 1
+      ;;
+    android)
+      stand_in_trust_android "$device" "$STAND_IN_DIR/ca.pem" || return 1
+      adb -s "$device" reverse "tcp:$E2E_STAND_IN_PORT" "tcp:$E2E_STAND_IN_PORT" >/dev/null || return 1
+      STAND_IN_REVERSED_DEVICE="$device"
+      ;;
+    *)
+      stand_in_log "Unknown platform: $platform"
+      return 1
+      ;;
+  esac
+
+  node "$script_dir/../stand-in/server.mjs" "$E2E_STAND_IN_PORT" \
+    "$STAND_IN_DIR/server.pem" "$STAND_IN_DIR/server.key" >"$STAND_IN_DIR/server.log" 2>&1 &
+  STAND_IN_PID="$!"
+
+  stand_in_wait_until_serving "https://localhost:$E2E_STAND_IN_PORT" || return 1
+  stand_in_log "Serving https://localhost:$E2E_STAND_IN_PORT/checkout to $device"
+}
+
+stand_in_stop() {
+  [ -n "$STAND_IN_PID" ] && kill "$STAND_IN_PID" 2>/dev/null
+  [ -n "$STAND_IN_REVERSED_DEVICE" ] &&
+    adb -s "$STAND_IN_REVERSED_DEVICE" reverse --remove "tcp:$E2E_STAND_IN_PORT" >/dev/null 2>&1
+  [ -n "$STAND_IN_DIR" ] && rm -rf "$STAND_IN_DIR"
+  STAND_IN_PID=""
+  STAND_IN_REVERSED_DEVICE=""
+  STAND_IN_DIR=""
+  return 0
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  set -euo pipefail
+  if [ "$#" -ne 2 ]; then
+    echo "Usage: e2e/scripts/stand_in_checkout <ios|android> <device id>" >&2
+    exit 2
+  fi
+  trap stand_in_stop EXIT
+  stand_in_start "$1" "$2"
+  wait "$STAND_IN_PID"
+fi

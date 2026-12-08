@@ -6,27 +6,37 @@ export const INSTRUMENTATION_NAME = 'checkout-kit-telemetry';
 export type AttributeValue = string | boolean;
 export type Attributes = Record<string, AttributeValue>;
 
-export interface CounterMeasurement {
-  type: 'counter';
+export type MetricSample = (
+  | {type: 'counter'}
+  | {type: 'histogram'; value: number; unit: string}
+) & {
   name: string;
   attributes: Attributes;
-  timeUnixNano: bigint;
-}
+};
 
-export interface HistogramMeasurement {
-  type: 'histogram';
-  name: string;
-  value: number;
-  unit: string;
-  attributes: Attributes;
-  timeUnixNano: bigint;
-}
-
-export type Measurement = CounterMeasurement | HistogramMeasurement;
+export type Measurement = MetricSample & {timeUnixNano: bigint};
 
 interface PayloadOptions {
   sdkVersion: string;
   measurements: Measurement[];
+}
+
+// Consumer bundlers replace this exact expression in the published npm package.
+declare const process: {env: {NODE_ENV?: string}};
+
+function hostBuildType(): 'development' | 'production' | 'unknown' {
+  try {
+    switch (process.env.NODE_ENV) {
+      case 'development':
+      case 'test':
+        return 'development';
+      case 'production':
+        return 'production';
+    }
+  } catch {
+    // A browser loading the package directly has no Node environment.
+  }
+  return 'unknown';
 }
 
 const HISTOGRAM_BOUNDS = [100, 250, 500, 1_000, 2_500, 5_000, 10_000, 30_000];
@@ -42,6 +52,7 @@ export function buildOtlpPayload({
       {
         resource: {
           attributes: encodeAttributes({
+            build_type: hostBuildType(),
             'service.name': 'checkout-kit',
             'service.version': sdkVersion,
             'telemetry.sdk.language': 'webjs',

@@ -2,29 +2,34 @@ import {
   createBuildTelemetry,
   toProtocolMethod,
   type CheckoutKitTelemetry,
+  type TelemetryProduct,
 } from "@shopify/checkout-kit-telemetry";
 
 import { CK_VERSION } from "./version";
 
-export type { CheckoutKitTelemetry, RecordingMeasurement } from "@shopify/checkout-kit-telemetry";
+export type {
+  CheckoutKitTelemetry,
+  RecordingMeasurement,
+  TelemetryErrorReason,
+} from "@shopify/checkout-kit-telemetry";
 
 const defaultTelemetryFactory = (
   protocolMethods: readonly string[],
-  product?: string,
+  product?: TelemetryProduct,
 ): CheckoutKitTelemetry => createBuildTelemetry(CK_VERSION, { protocolMethods, product });
 
 let telemetryFactory = defaultTelemetryFactory;
 
 export function createTelemetry(
   protocolMethods: readonly string[] = [],
-  product?: string,
+  product?: TelemetryProduct,
 ): CheckoutKitTelemetry {
   return telemetryFactory(protocolMethods, product);
 }
 
 export function overrideTelemetryFactoryForTesting(
   factory:
-    | ((protocolMethods: readonly string[], product?: string) => CheckoutKitTelemetry)
+    | ((protocolMethods: readonly string[], product?: TelemetryProduct) => CheckoutKitTelemetry)
     | undefined,
 ): void {
   telemetryFactory = factory ?? defaultTelemetryFactory;

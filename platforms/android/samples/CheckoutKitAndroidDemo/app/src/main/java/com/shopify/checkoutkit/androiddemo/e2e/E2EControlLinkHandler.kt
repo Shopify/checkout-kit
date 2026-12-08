@@ -10,7 +10,7 @@ object E2EControlLinkHandler {
         val url = intent.data?.toString() ?: return
 
         activity.lifecycleScope.launch {
-            E2EController(E2ESampleAppTarget()).handle(url)
+            E2EController(E2ESampleAppTarget(activity)).handle(url)
         }
     }
 }

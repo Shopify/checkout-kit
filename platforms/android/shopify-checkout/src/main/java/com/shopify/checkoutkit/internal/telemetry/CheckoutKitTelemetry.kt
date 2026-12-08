@@ -1,5 +1,7 @@
 package com.shopify.checkoutkit.internal.telemetry
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
 import com.shopify.ucp.embedded.checkout.EmbeddedCheckoutProtocol
 
 internal enum class TelemetryErrorCategory(internal val wireValue: String) {
@@ -26,6 +28,16 @@ internal enum class TelemetryErrorCode(internal val wireValue: String) {
     Dns("dns"),
     TerminalError("terminal_error"),
     Timeout("timeout"),
+    Unknown("unknown"),
+}
+
+internal enum class TelemetryErrorReason(internal val wireValue: String) {
+    StorefrontPasswordRequired("storefront_password_required"),
+    CustomerAccountRequired("customer_account_required"),
+    CartExpired("cart_expired"),
+    CartCompleted("cart_completed"),
+    InvalidCart("invalid_cart"),
+    UnrecoverableFailure("unrecoverable_failure"),
     Unknown("unknown"),
 }
 
@@ -75,6 +87,19 @@ internal enum class TelemetryProduct(internal val wireValue: String) {
     CustomerAuth("customer_auth"),
 }
 
+internal enum class TelemetryBuildType(internal val wireValue: String) {
+    Development("development"),
+    Production("production"),
+    Unknown("unknown");
+
+    companion object {
+        fun fromContext(context: Context): TelemetryBuildType {
+            val flags = runCatching { context.applicationInfo.flags }.getOrElse { return Unknown }
+            return if (flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) Development else Production
+        }
+    }
+}
+
 internal enum class TelemetryPlatform(internal val wireValue: String) {
     Android("android"),
     ReactNativeAndroid("react-native-android"),
@@ -86,6 +111,7 @@ internal data class TelemetryErrorMetric(
     val code: TelemetryErrorCode,
     val retryable: Boolean,
     val isRetry: Boolean = false,
+    val reason: TelemetryErrorReason? = null,
 )
 
 internal data class TelemetryProtocolDecodeErrorMetric(
@@ -118,6 +144,7 @@ internal data class CheckoutKitTelemetryConfiguration(
     val sdkVersion: String,
     val product: TelemetryProduct = TelemetryProduct.CheckoutKit,
     val platform: TelemetryPlatform = TelemetryPlatform.Android,
+    val buildType: TelemetryBuildType = TelemetryBuildType.Unknown,
     val endpoint: String = CheckoutKitTelemetry.PRODUCTION_ENDPOINT,
     val exportIntervalMillis: Long = DEFAULT_EXPORT_INTERVAL_MILLIS,
     val maxPendingMeasurements: Int = DEFAULT_MAX_PENDING_MEASUREMENTS,
@@ -125,15 +152,19 @@ internal data class CheckoutKitTelemetryConfiguration(
 
 internal class CheckoutKitTelemetry(
     sdkVersion: String,
+    context: Context,
     product: TelemetryProduct = TelemetryProduct.CheckoutKit,
     platform: TelemetryPlatform = TelemetryPlatform.Android,
+    transport: TelemetryTransport = HttpTelemetryTransport(),
 ) {
     private val exporter = OtlpExporter(
         CheckoutKitTelemetryConfiguration(
             sdkVersion = sdkVersion,
             product = product,
             platform = platform,
+            buildType = TelemetryBuildType.fromContext(context),
         ),
+        transport = transport,
     )
 
     fun start(): Unit = exporter.start()
