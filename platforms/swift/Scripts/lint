@@ -51,7 +51,7 @@ print_install_instructions() {
 	echo "   See: https://github.com/yonaskolb/Mint"
 }
 
-if ! "$SWIFT_MINT" --version >/dev/null 2>&1; then
+if [[ -z "${CHECKOUT_KIT_SWIFT_TOOLS:-}" ]] && ! "$SWIFT_MINT" --version >/dev/null 2>&1; then
 	echo "❌ Swift Mint is not installed"
 	print_install_instructions
 	exit 1
@@ -83,13 +83,13 @@ mint_package_has_version() {
 	'
 }
 
-if ! mint_package_has_version "SwiftLint" "$expected_swiftlint"; then
+if [[ -z "${CHECKOUT_KIT_SWIFT_TOOLS:-}" ]] && ! mint_package_has_version "SwiftLint" "$expected_swiftlint"; then
 	echo "❌ SwiftLint $expected_swiftlint is not installed"
 	print_install_instructions
 	exit 1
 fi
 
-if ! mint_package_has_version "SwiftFormat" "$expected_swiftformat"; then
+if [[ -z "${CHECKOUT_KIT_SWIFT_TOOLS:-}" ]] && ! mint_package_has_version "SwiftFormat" "$expected_swiftformat"; then
 	echo "❌ SwiftFormat $expected_swiftformat is not installed"
 	print_install_instructions
 	exit 1

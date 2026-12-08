@@ -89,6 +89,8 @@ lib
 dist
 test/rct-integration-app/*.xcodeproj/
 test/rct-integration-app/*.xcworkspace/
+sample/ios/*.xcodeproj/
+sample/ios/*.xcworkspace/
 
 # Module
 android/gradle/wrapper/gradle-wrapper.jar

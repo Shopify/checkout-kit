@@ -54,7 +54,7 @@ class GemfileLockAlignmentTest < Minitest::Test
 
     errors = lock.alignment_errors(expected_ruby_version: "3.4.8", expected_bundler_version: "2.6.9")
 
-    assert_includes errors, "BUNDLED WITH 2.4.3 does not match the Ruby's default Bundler 2.6.9"
+    assert_includes errors, "BUNDLED WITH 2.4.3 does not match project Bundler 2.6.9"
   end
 
   def test_flags_missing_expected_ruby_version_separately
@@ -78,38 +78,8 @@ class GemfileLockAlignmentTest < Minitest::Test
     assert_empty lock.alignment_errors(expected_ruby_version: "3.4.8", expected_bundler_version: "2.6.9")
   end
 
-  def test_without_footer_removes_ruby_and_bundler_sections
-    stripped = GemfileLockAlignment.without_footer(build(ruby_version: "3.3.6p108", bundler_version: "2.5.23"))
-
-    refute_includes stripped, "RUBY VERSION"
-    refute_includes stripped, "BUNDLED WITH"
-    assert_includes stripped, "DEPENDENCIES"
-    assert stripped.end_with?("cocoapods\n"), "expected trailing dependency to be preserved with newline"
-  end
-
-  def test_without_footer_removes_bundled_with_only_footer
-    stripped = GemfileLockAlignment.without_footer(<<~LOCK)
-      DEPENDENCIES
-        cocoapods
-
-      BUNDLED WITH
-         2.4.3
-    LOCK
-
-    refute_includes stripped, "BUNDLED WITH"
-    assert stripped.end_with?("cocoapods\n")
-  end
-
-  def test_default_bundler_version_is_the_rubys_default_gem
-    version = GemfileLockAlignment.default_bundler_version
-
-    refute_nil version, "expected Ruby to ship a default Bundler gem"
-    matching = Gem::Specification.find_all_by_name("bundler").find { |spec| spec.version.to_s == version }
-    assert matching.default_gem?, "expected #{version} to be the default Bundler gem"
-  end
-
   def test_real_tracked_lockfiles_are_aligned
-    expected_bundler = GemfileLockAlignment.default_bundler_version
+    expected_bundler = GemfileLockAlignment::BUNDLER_VERSION
 
     errors = GemfileLockAlignment.tracked_lockfiles(REPO_ROOT).flat_map do |path|
       expected_ruby = GemfileLockAlignment.expected_ruby_version(File.dirname(path))
@@ -119,6 +89,6 @@ class GemfileLockAlignmentTest < Minitest::Test
       ).map { |error| "#{path}: #{error}" }
     end
 
-    assert_empty errors, "Gemfile.lock files diverged from .ruby-version / the Ruby's default Bundler:\n#{errors.join("\n")}"
+    assert_empty errors, "Gemfile.lock files diverged from .ruby-version / project Bundler:\n#{errors.join("\n")}"
   end
 end

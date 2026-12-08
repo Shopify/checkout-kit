@@ -1,5 +1,4 @@
-import {install} from 'react-native-quick-crypto';
-install();
+import 'react-native-get-random-values';
 
 import 'setimmediate';
 import 'react-native-gesture-handler';

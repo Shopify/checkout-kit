@@ -1,4 +1,6 @@
 package com.shopify.checkoutkit.checkout
+import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Looper
 import android.webkit.WebResourceError
@@ -10,6 +12,7 @@ import android.webkit.WebViewClient.ERROR_TIMEOUT
 import androidx.activity.ComponentActivity
 import com.shopify.checkoutkit.internal.protocol.CheckoutProtocol
 import com.shopify.checkoutkit.internal.protocol.EmbeddedCheckoutProtocolBridge
+import com.shopify.checkoutkit.internal.telemetry.CheckoutKitTelemetry
 import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetry
 import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetryRecording
 import com.shopify.checkoutkit.internal.telemetry.TelemetryConfirmationReachedMetric
@@ -17,6 +20,7 @@ import com.shopify.checkoutkit.internal.telemetry.TelemetryDecodeFailureType
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorCategory
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorCode
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorMetric
+import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorReason
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationDurationMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationDurationResult
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationRetryMetric
@@ -25,6 +29,7 @@ import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationRetryResult
 import com.shopify.checkoutkit.internal.telemetry.TelemetryProtocolDecodeErrorMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryReadyDurationMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryReadyDurationResult
+import com.shopify.checkoutkit.internal.telemetry.TelemetryTransport
 import com.shopify.checkoutkit.internal.web.CheckoutWebView
 import com.shopify.checkoutkit.internal.web.CheckoutWebViewListener
 import org.assertj.core.api.Assertions.assertThat
@@ -38,6 +43,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(shadows = [RecordingShadowWebView::class])
@@ -61,6 +68,30 @@ class TelemetryIntegrationTest {
         ShopifyCheckout.configure { it.telemetry = originalConfiguration.telemetry }
         CheckoutWebView.clearCache()
         shadowOf(Looper.getMainLooper()).runToEndOfTasks()
+    }
+
+    @Test
+    fun `exports metrics with the host app build type even when flags are unavailable`() {
+        val context = mock<Context>()
+        val release = ApplicationInfo().apply { flags = ApplicationInfo.FLAG_HAS_CODE }
+        val debug = ApplicationInfo(release).apply { flags = flags or ApplicationInfo.FLAG_DEBUGGABLE }
+        whenever(context.applicationInfo).thenReturn(debug, release).thenThrow(SecurityException("unavailable"))
+
+        for (expected in listOf("development", "production", "unknown")) {
+            val requests = LinkedBlockingQueue<String>()
+            val telemetry = CheckoutKitTelemetry(
+                sdkVersion = "1.2.3",
+                context = context,
+                transport = TelemetryTransport { _, body -> requests.offer(body) },
+            )
+            telemetry.recordConfirmationReached(TelemetryConfirmationReachedMetric(completionReceived = true))
+            telemetry.shutdown()
+
+            assertThat(requests.poll(5, TimeUnit.SECONDS)).contains(
+                "\"checkout_kit_confirmation_reached\"",
+                "\"key\":\"build_type\",\"value\":{\"stringValue\":\"$expected\"}",
+            )
+        }
     }
 
     @Test
@@ -112,6 +143,7 @@ class TelemetryIntegrationTest {
         assertThat(recorder.errors).hasSize(1)
         assertThat(recorder.errors.single().category).isEqualTo(TelemetryErrorCategory.Http)
         assertThat(recorder.errors.single().code).isEqualTo(TelemetryErrorCode.Client)
+        assertThat(recorder.errors.single().reason).isNull()
         assertThat(recorder.durations.single().result).isEqualTo(TelemetryNavigationDurationResult.Failure)
     }
 
@@ -159,6 +191,7 @@ class TelemetryIntegrationTest {
         assertThat(recorder.errors).hasSize(1)
         assertThat(recorder.errors.single().category).isEqualTo(TelemetryErrorCategory.Protocol)
         assertThat(recorder.errors.single().code).isEqualTo(TelemetryErrorCode.TerminalError)
+        assertThat(recorder.errors.single().reason).isEqualTo(TelemetryErrorReason.CartCompleted)
         assertThat(recorder.errors.single().isRetry).isFalse()
         assertThat(recorder.durations).hasSize(1)
         assertThat(recorder.durations.single().result)
@@ -263,6 +296,8 @@ class TelemetryIntegrationTest {
         assertThat(recorder.decodeErrors).hasSize(1)
         assertThat(recorder.decodeErrors.single().failureType).isEqualTo(TelemetryDecodeFailureType.Params)
         assertThat(recorder.decodeErrors.single().method.wireValue).isEqualTo("ec.error")
+        assertThat(recorder.errors.single().code).isEqualTo(TelemetryErrorCode.TerminalError)
+        assertThat(recorder.errors.single().reason).isEqualTo(TelemetryErrorReason.Unknown)
     }
 
     @Test
@@ -453,12 +488,9 @@ class TelemetryIntegrationTest {
             |{
             |  "ucp":{"version":"${CheckoutProtocol.SPEC_VERSION}","status":"error"},
             |  "messages":[
-            |    {
-            |      "type":"error",
-            |      "code":"session_failed",
-            |      "content":"Session failed",
-            |      "severity":"unrecoverable"
-            |    }
+            |    {"type":"error","code":"INVALID_CART","content":"Recoverable","severity":"recoverable"},
+            |    {"type":"error","code":"CART_COMPLETED","content":"Session failed","severity":"unrecoverable"},
+            |    {"type":"error","code":"CART_EXPIRED","content":"Later failure","severity":"unrecoverable"}
             |  ]
             |}
         """.trimMargin()

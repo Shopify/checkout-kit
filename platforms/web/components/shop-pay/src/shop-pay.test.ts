@@ -140,6 +140,332 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
     expect(openedUrl.searchParams.get("key")).toBe("k");
   });
 
+  it("opens once for a page that opens checkout whenever the overlay takes focus", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const open = vi.spyOn(window, "open").mockImplementation(() => createMockWindow());
+    // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
+      function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        checkout.open();
+      },
+    );
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.open();
+
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(closed).toHaveBeenCalledOnce();
+    expect(checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!.open).toBe(true);
+  });
+
+  it("reports a checkout the overlay can't show, and lets go of it", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const popup = createMockWindow();
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(() => {
+      throw new DOMException("The element is not connected.", "InvalidStateError");
+    });
+    const events: string[] = [];
+    for (const type of ["error", "blocked", "close"]) {
+      checkout.addEventListener(type, () => events.push(type));
+    }
+
+    checkout.open();
+    checkout.focus();
+
+    expect(events).toEqual(["error"]);
+    expect(popup.close).toHaveBeenCalledOnce();
+    expect(popup.focus).not.toHaveBeenCalled();
+  });
+
+  it("dispatches close for a checkout the page reopens as the overlay gives focus back", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const windows = [createMockWindow(), createMockWindow()] as const;
+    const open = vi.spyOn(window, "open");
+    for (const each of windows) open.mockReturnValueOnce(each);
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
+      function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      },
+    );
+    checkout.open();
+    const overlay = checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
+    // Closing a modal gives focus back, which runs the page's focus listeners before it returns.
+    overlay.addEventListener("close", () => checkout.open(), { once: true });
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.close();
+
+    expect(windows[0].close).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(overlay.open).toBe(true);
+  });
+
+  it("reports an error for a page that removes the element as open() replaces checkout", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const first = createMockWindow();
+    const open = vi.spyOn(window, "open").mockReturnValue(first);
+    checkout.open();
+    checkout.addEventListener("close", () => checkout.remove(), { once: true });
+    const events: string[] = [];
+    for (const type of ["error", "blocked", "close"]) {
+      checkout.addEventListener(type, () => events.push(type));
+    }
+
+    checkout.open();
+
+    expect(open).toHaveBeenCalledOnce();
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(events).toEqual(["close", "error"]);
+  });
+
+  it("reports an error, and opens nothing, for open() on an element off the page", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    checkout.remove();
+    const open = vi.spyOn(window, "open");
+    const error = vi.fn();
+    checkout.addEventListener("error", error);
+
+    checkout.open();
+
+    expect(open).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it("opens the src that a close listener sets as open() replaces checkout", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const first = createMockWindow();
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(createMockWindow());
+    checkout.open();
+    const next = new URL(checkout.getAttribute("src")!);
+    next.searchParams.set("cart", "next");
+    checkout.addEventListener("close", () => checkout.setAttribute("src", next.href), {
+      once: true,
+    });
+
+    checkout.open();
+
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(String(open.mock.calls[1]![0])).toContain("cart=next");
+    expect(first.close).toHaveBeenCalledOnce();
+  });
+
+  it("reports once for a close listener whose own open() can't open checkout", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const open = vi.spyOn(window, "open").mockReturnValue(createMockWindow());
+    checkout.open();
+    checkout.addEventListener(
+      "close",
+      () => {
+        checkout.remove();
+        checkout.open();
+      },
+      { once: true },
+    );
+    const error = vi.fn();
+    checkout.addEventListener("error", error);
+
+    checkout.open();
+
+    expect(open).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the checkout that a page focus listener opens as the overlay opens", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const first = createMockWindow();
+    const second = createMockWindow();
+    vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValueOnce(second);
+    // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+    vi.spyOn(HTMLDialogElement.prototype, "showModal")
+      .mockImplementation(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      })
+      .mockImplementationOnce(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        checkout.open();
+      });
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.open();
+
+    // The first closes, as it would for any other open().
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(closed).toHaveBeenCalledOnce();
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: provisionalBatches.ready.request,
+        origin: new URL(checkout.src).origin,
+        source: second,
+      }),
+    );
+    expect(second.postMessage).toHaveBeenCalledExactlyOnceWith(
+      provisionalBatches.ready.response,
+      new URL(checkout.src).origin,
+    );
+
+    checkout.close();
+
+    expect(first.close).toHaveBeenCalledOnce();
+    expect(second.close).toHaveBeenCalledOnce();
+    expect(checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!.open).toBe(false);
+    expect(closed).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes its first checkout when the page closes a blocked one it opens as the overlay opens", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const first = createMockWindow();
+    vi.spyOn(window, "open").mockReturnValueOnce(first).mockReturnValueOnce(null);
+    // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+    vi.spyOn(HTMLDialogElement.prototype, "showModal")
+      .mockImplementation(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      })
+      .mockImplementationOnce(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        checkout.open();
+      });
+    checkout.addEventListener("blocked", () => checkout.close());
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.open();
+
+    expect(first.close).toHaveBeenCalledOnce();
+    // Each closes once: the first as the page opens the second, and the second as it's closed.
+    expect(closed).toHaveBeenCalledTimes(2);
+    expect(checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!.open).toBe(false);
+  });
+
+  it("keeps its named window for the checkout a focus listener reopens", () => {
+    const checkout = renderShopPay();
+    // A named window, as `target="auto"` opens, is reused until it closes.
+    const named = createMockWindow();
+    const fresh = createMockWindow();
+    vi.spyOn(window, "open").mockImplementation(() =>
+      vi.mocked(named.close).mock.calls.length > 0 ? fresh : named,
+    );
+    // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+    vi.spyOn(HTMLDialogElement.prototype, "showModal")
+      .mockImplementation(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      })
+      .mockImplementationOnce(function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        checkout.open();
+      });
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+    const overlay = checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
+
+    checkout.open();
+
+    expect(window.open).toHaveBeenCalledTimes(2);
+    expect(named.close).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledOnce();
+    expect(overlay.open).toBe(true);
+    checkout.close();
+    expect(named.close).toHaveBeenCalledOnce();
+    expect(fresh.close).not.toHaveBeenCalled();
+    expect(overlay.open).toBe(false);
+    expect(closed).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the checkout that a close listener opens as open() replaces a checkout", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    const windows = [createMockWindow(), createMockWindow(), createMockWindow()] as const;
+    const open = vi.spyOn(window, "open");
+    for (const each of windows) open.mockReturnValueOnce(each);
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
+      function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      },
+    );
+    checkout.open();
+    checkout.addEventListener("close", () => checkout.open(), { once: true });
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.open();
+
+    expect(windows[0].close).toHaveBeenCalledOnce();
+    // The page's open() came last, so open() leaves its checkout be.
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(windows[1].close).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledOnce();
+    expect(checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!.open).toBe(true);
+    checkout.close();
+    expect(windows[1].close).toHaveBeenCalledOnce();
+    expect(windows[2].close).not.toHaveBeenCalled();
+    expect(checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!.open).toBe(false);
+    expect(closed).toHaveBeenCalledTimes(2);
+  });
+
+  it.each<[string, string | null]>([
+    ["sets an invalid src", "not a checkout URL"],
+    ["clears src", null],
+  ])("closes its checkout when a page focus listener %s and calls open() as it opens", (_, src) => {
+    const checkout = renderShopPay({ target: "popup" });
+    const popup = createMockWindow();
+    vi.spyOn(window, "open").mockReturnValueOnce(popup);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        if (src === null) checkout.removeAttribute("src");
+        else checkout.setAttribute("src", src);
+        checkout.open();
+      },
+    );
+    const failed = vi.fn();
+    checkout.addEventListener("error", failed);
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.open();
+
+    const overlay = checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
+    expect(popup.close).toHaveBeenCalledOnce();
+    expect(overlay.open).toBe(false);
+    // Changing src closes the checkout, as it does at any other time, and open() then fails.
+    expect(closed).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledOnce();
+    // Nothing is left for a later close() to reach.
+    checkout.close();
+    expect(popup.close).toHaveBeenCalledOnce();
+    expect(overlay.open).toBe(false);
+  });
+
+  it("doesn't report blocked once a focus listener closes it as the overlay opens", () => {
+    const checkout = renderShopPay({ target: "popup" });
+    vi.spyOn(window, "open").mockReturnValue(null);
+    // Showing a modal focuses it, which runs the page's focus listeners before it returns.
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+        checkout.close();
+      },
+    );
+    const blocked = vi.fn();
+    checkout.addEventListener("blocked", blocked);
+    const closed = vi.fn();
+    checkout.addEventListener("close", closed);
+
+    checkout.open();
+
+    expect(closed).toHaveBeenCalledOnce();
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
   it("answers a ready request batch with one matching response batch", () => {
     const { checkout, mockCheckoutWindow, send } = openPopupShopPay();
 
@@ -213,14 +539,17 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
       openSpy.mockReturnValueOnce(null).mockReturnValueOnce(popup);
       const close = vi.fn();
       checkout.addEventListener("close", close);
+      const error = vi.fn();
+      checkout.addEventListener("error", error);
 
       checkout.open();
       checkout.shadowRoot!.querySelector<HTMLButtonElement>("#overlay-retry-button")!.click();
 
       const dialog = checkout.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
       expect(openSpy).toHaveBeenCalledTimes(2);
-      expect(dialog.dataset.state).toBeUndefined();
+      expect(dialog.dataset.state).not.toBe("blocked");
       expect(close).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
       expect(popup.close).not.toHaveBeenCalled();
     });
 
@@ -267,6 +596,20 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
 
       expect(close).toHaveBeenCalledOnce();
     });
+  });
+
+  it("brings its popup to the front when the buyer clicks the overlay, until checkout closes", () => {
+    const { checkout, mockCheckoutWindow } = startSession();
+    const scrim = checkout.shadowRoot!.querySelector("#overlay-background")!;
+    const close = checkout.shadowRoot!.querySelector("#overlay-close-button")!;
+
+    scrim.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    expect(mockCheckoutWindow.focus).toHaveBeenCalledOnce();
+
+    close.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    checkout.close();
+    scrim.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    expect(mockCheckoutWindow.focus).toHaveBeenCalledOnce();
   });
 
   it("dispatches one start event for a contiguous batch", () => {
@@ -1348,7 +1691,9 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
     const recordErrorSpy = vi.spyOn(mockTelemetry(), "recordError");
     const errorLogSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const { checkout, send } = startSession();
-    const [firstError, secondError] = provisionalBatches.error;
+    const firstError = clone(provisionalBatches.error[0]!);
+    const secondError = provisionalBatches.error[1]!;
+    firstError.params.error.messages[0]!.code = "UNRECOVERABLE_FAILURE";
     const errorSpy = vi.fn();
     checkout.addEventListener("error", errorSpy);
 
@@ -1356,9 +1701,11 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
 
     expect(errorSpy).toHaveBeenCalledOnce();
     expect(errorSpy.mock.calls[0]![0].detail).toHaveLength(2);
-    const terminalCalls = () =>
-      recordErrorSpy.mock.calls.filter(([metric]) => metric.code === "terminal_error");
-    expect(terminalCalls()).toHaveLength(2);
+    const terminalReasons = () =>
+      recordErrorSpy.mock.calls
+        .filter(([metric]) => metric.code === "terminal_error")
+        .map(([metric]) => metric.reason);
+    expect(terminalReasons()).toEqual(["unrecoverable_failure", "unknown"]);
 
     // Replayed, malformed, and foreign-session members are not accepted.
     send([firstError, secondError]);
@@ -1368,7 +1715,7 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
     send([foreignError]);
 
     expect(errorSpy).toHaveBeenCalledOnce();
-    expect(terminalCalls()).toHaveLength(2);
+    expect(terminalReasons()).toEqual(["unrecoverable_failure", "unknown"]);
     expect(errorLogSpy).toHaveBeenCalledOnce();
   });
 
@@ -1891,8 +2238,8 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
     expect(firstWindow.close).toHaveBeenCalledOnce();
     expect(secondWindow.close).not.toHaveBeenCalled();
     expect(windowOpenSpy).toHaveBeenCalledTimes(2);
-    // The old window closes before the new one opens, since a target can reuse it.
-    expect(vi.mocked(firstWindow.close).mock.invocationCallOrder[0]).toBeLessThan(
+    // The old window closes once the new one opens, so a target that reuses it keeps it.
+    expect(vi.mocked(firstWindow.close).mock.invocationCallOrder[0]).toBeGreaterThan(
       windowOpenSpy.mock.invocationCallOrder[1]!,
     );
   });

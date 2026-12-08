@@ -1,6 +1,11 @@
 module.exports = {
   preset: '@react-native/jest-preset',
-  modulePathIgnorePatterns: ['<rootDir>/lib/'],
+  testMatch: ['**/?(*.)+(spec|test).[jt]s?(x)'],
+  modulePathIgnorePatterns: [
+    '<rootDir>/lib/',
+    '<rootDir>/build/',
+    '<rootDir>/sample/ios/build/',
+  ],
   modulePaths: ['<rootDir>/node_modules', '<rootDir>/sample/node_modules'],
   moduleNameMapper: {
     '^@shopify/checkout-kit-react-native$': '<rootDir>/src',
@@ -14,6 +19,9 @@ module.exports = {
       '<rootDir>/internal/core/src/$1',
   },
   setupFiles: ['<rootDir>/jest.setup.ts'],
+  transformIgnorePatterns: [
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|@noble/hashes)/)',
+  ],
   collectCoverageFrom: [
     'src/**/*.{ts,tsx}',
     'components/**/src/**/*.{ts,tsx}',

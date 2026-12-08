@@ -1,5 +1,6 @@
 package com.shopify.checkoutkit.checkout
 
+import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorReason
 import com.shopify.ucp.embedded.checkout.ErrorResponse
 import com.shopify.ucp.embedded.checkout.MessageType
 import com.shopify.ucp.embedded.checkout.Severity
@@ -107,24 +108,27 @@ public class CheckoutException @JvmOverloads constructor(
                 cause = cause,
             )
 
-        fun terminalProtocol(error: ErrorResponse): CheckoutException {
+        fun terminalProtocol(error: ErrorResponse): Pair<CheckoutException, TelemetryErrorReason> {
             val representative = error.messages.firstOrNull {
                 it.type == MessageType.Error && it.severity == Severity.Unrecoverable
             }
 
+            val metricMessage = representative ?: error.messages.firstOrNull { it.type == MessageType.Error }
+            val (code, telemetryReason) = when (metricMessage?.code?.lowercase()) {
+                "storefront_password_required" ->
+                    CheckoutErrorCode.STOREFRONT_PASSWORD_REQUIRED to TelemetryErrorReason.StorefrontPasswordRequired
+                "customer_account_required" ->
+                    CheckoutErrorCode.CUSTOMER_ACCOUNT_REQUIRED to TelemetryErrorReason.CustomerAccountRequired
+                "cart_expired" -> CheckoutErrorCode.CART_EXPIRED to TelemetryErrorReason.CartExpired
+                "cart_completed" -> CheckoutErrorCode.CART_COMPLETED to TelemetryErrorReason.CartCompleted
+                "invalid_cart" -> CheckoutErrorCode.INVALID_CART to TelemetryErrorReason.InvalidCart
+                "unrecoverable_failure" -> CheckoutErrorCode.UNKNOWN to TelemetryErrorReason.UnrecoverableFailure
+                else -> CheckoutErrorCode.UNKNOWN to TelemetryErrorReason.Unknown
+            }
             return CheckoutException(
-                code = representative?.code.toCheckoutErrorCode(),
+                code = if (representative == null) CheckoutErrorCode.UNKNOWN else code,
                 message = representative?.content ?: "Embedded checkout reported a terminal error.",
-            )
-        }
-
-        private fun String?.toCheckoutErrorCode(): CheckoutErrorCode = when (this?.lowercase()) {
-            "storefront_password_required" -> CheckoutErrorCode.STOREFRONT_PASSWORD_REQUIRED
-            "customer_account_required" -> CheckoutErrorCode.CUSTOMER_ACCOUNT_REQUIRED
-            "cart_expired" -> CheckoutErrorCode.CART_EXPIRED
-            "cart_completed" -> CheckoutErrorCode.CART_COMPLETED
-            "invalid_cart" -> CheckoutErrorCode.INVALID_CART
-            else -> CheckoutErrorCode.UNKNOWN
+            ) to telemetryReason
         }
     }
 }

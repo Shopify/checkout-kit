@@ -3,7 +3,7 @@ options:
   minimumXcodeGenVersion: 2.45.0
   deploymentTarget:
     iOS: "16.6"
-  xcodeVersion: "26.6"
+  xcodeVersion: "27.2"
   projectFormat: xcode14_0
 configs:
   Debug: debug
@@ -59,6 +59,12 @@ targets:
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
 
   RCTIntegrationAppTests:
     type: bundle.unit-test

@@ -1,8 +1,8 @@
 # Pinned protocol models and tests
 
 The vendored schemas and service definition mirror the UCP revision pinned in
-`source-lock.json`. Run `dev protocol update-upstream --ref <tag>` to refresh them
-and `dev protocol check-upstream` to verify their provenance. Model naming and
+`source-lock.json`. From the repository root, run `protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/update_ucp_snapshot.sh --ref <tag>` to refresh them
+and `protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/check_ucp_snapshot.sh` to verify their provenance. Model naming and
 decoder adjustments belong in the temporary schema preparation in
 `scripts/generate_models.mjs`, never in the vendored schemas.
 
@@ -86,7 +86,7 @@ protocol test suite; `fast-check` is a development dependency of protocol toolin
 From the repository root, run the property tests:
 
 ```bash
-dev protocol test typescript .property.test.ts
+protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/test.sh typescript .property.test.ts
 ```
 
 The properties check these contracts:
@@ -136,14 +136,14 @@ through `FC_SEED` and `FC_PATH`. For example, replacing these illustrative value
 with the failure report:
 
 ```bash
-FC_SEED=12345 FC_PATH='0:1:0' dev protocol test typescript url.property.test.ts \
+FC_SEED=12345 FC_PATH='0:1:0' protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/test.sh typescript url.property.test.ts \
   -t 'decoration is idempotent'
 ```
 
 `FC_NUM_RUNS` overrides the case count for a local exploration:
 
 ```bash
-FC_NUM_RUNS=2000 dev protocol test typescript .property.test.ts
+FC_NUM_RUNS=2000 protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/test.sh typescript .property.test.ts
 ```
 
 Keep the same lockfile and generator definitions when replaying a seed/path.

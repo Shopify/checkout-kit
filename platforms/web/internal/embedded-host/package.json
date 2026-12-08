@@ -1,0 +1,14 @@
+{
+  "name": "@shopify/checkout-kit-embedded-host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts"
+  },
+  "dependencies": {
+    "@shopify/embedded-protocol": "workspace:*"
+  }
+}

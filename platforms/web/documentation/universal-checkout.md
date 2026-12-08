@@ -223,7 +223,10 @@ dispatching `error`; a blocked popup still emits `blocked` with a retry overlay.
 Error events are delivered directly to the element and do not bubble to global
 error handlers. A resource error does not by itself close or fail the other shops. Do
 not infer a session failure merely from one failed resource. `complete` and
-`error` are outcomes; `close` is a separate presentation event. A custom
-`slot="overlay"` replaces the built-in
+`error` are outcomes; `close` is a separate presentation event.
+
+While checkout is open, clicking the overlay's scrim brings the checkout window
+back to the front. A custom `slot="overlay"` replaces the built-in
 overlay contents, including its focus and close controls, so the host must
-provide usable controls when it supplies that slot.
+provide usable controls when it supplies that slot. Clicks on slotted content are
+left to it; a click elsewhere on the scrim still brings the window forward.

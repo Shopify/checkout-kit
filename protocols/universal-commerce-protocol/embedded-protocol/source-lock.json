@@ -1,0 +1,15 @@
+{
+  "protocolVersion": "2026-08-25",
+  "files": [
+    {
+      "local": "services/shop_pay.host.openrpc.json",
+      "source": "https://shopify.dev/ucp/shop-pay-handler/2026-08-25/shop_pay.host.openrpc.json",
+      "sha256": "c0695b4cef47eed07224b4bcdded8423822c1561d2fe6ae3858962b5aa2f1302"
+    },
+    {
+      "local": "services/shop_pay.element.openrpc.json",
+      "source": "https://shopify.dev/ucp/shop-pay-handler/2026-08-25/shop_pay.element.openrpc.json",
+      "sha256": "16d043df570afb1ccc90a0542b906e0e5e2cd6bc588d44846d24382880027b5e"
+    }
+  ]
+}

@@ -3,14 +3,14 @@
 
 require "yaml"
 
-lockfile = ARGV[0] || "sample/ios/Podfile.lock"
+lockfile = ARGV[0] || "test/rct-integration-app/Podfile.lock"
 
 unless File.exist?(lockfile)
   warn "::error file=#{lockfile}::Podfile.lock does not exist."
   exit 1
 end
 
-lock = YAML.load_file(lockfile)
+lock = YAML.safe_load_file(lockfile, permitted_classes: [Symbol])
 external_sources = lock.fetch("EXTERNAL SOURCES", {}) || {}
 dependencies = lock.fetch("DEPENDENCIES", []) || []
 
@@ -41,7 +41,7 @@ if local_entries.any?
   warn "::error file=#{lockfile}::Podfile.lock resolves ShopifyCheckoutKit from a local path. CI uses published native SDKs, so regenerate without --local."
   warn "Detected local entries:"
   local_entries.each { |entry| warn "  - #{entry}" }
-  warn "Try: env -u USE_LOCAL_SDK dev rn pod-install"
+  warn "Try: env -u USE_LOCAL_SDK dev rn test ios"
   exit 1
 end
 

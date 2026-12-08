@@ -41,6 +41,16 @@ class PackageSizeWorkflowTest < Minitest::Test
     end
   end
 
+  def test_embedded_protocol_changes_select_the_web_measurement
+    select = CHANGES.fetch("steps").find { |step| step["id"] == "selected" }
+    web = select.dig("env", "MEASURE_WEB")
+
+    assert_includes web, "steps.package.outputs.embeddedProtocol == 'true'"
+    %w[MEASURE_ANDROID MEASURE_REACT_NATIVE].each do |platform|
+      refute_includes select.dig("env", platform), "embeddedProtocol"
+    end
+  end
+
   def test_empty_report_satisfies_the_publisher_without_platform_sources_or_build_tools
     with_report_fixture do |directory, step, env|
       output, status = Open3.capture2e(env, "bash", "-e", "-o", "pipefail", "-c", step.fetch("run"), chdir: directory)

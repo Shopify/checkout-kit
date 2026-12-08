@@ -74,6 +74,7 @@ describe('CheckoutKitTelemetry', () => {
       ),
     );
     expect(resourceAttributes).toEqual({
+      build_type: 'development',
       'service.name': 'checkout-kit',
       'service.version': '1.2.3',
       'telemetry.sdk.language': 'webjs',
@@ -101,6 +102,7 @@ describe('CheckoutKitTelemetry', () => {
       key: 'platform',
       value: {stringValue: 'web'},
     });
+    expect(metric.sum.dataPoints[0].attributes).not.toContainEqual(expect.objectContaining({key: 'reason'}));
     expect(metric.sum.dataPoints[0].attributes).not.toContainEqual(
       expect.objectContaining({key: 'integration'}),
     );
@@ -108,6 +110,31 @@ describe('CheckoutKitTelemetry', () => {
       key: 'is_retry',
       value: {boolValue: true},
     });
+  });
+
+  it('keeps distinct terminal reasons as separate points on the same error counter', async () => {
+    const fetch = vi.fn().mockResolvedValue({ok: true});
+    const telemetry = createCheckoutKitTelemetryForTesting({sdkVersion: 'test', fetch});
+    for (const reason of ['cart_expired', 'unknown'] as const) {
+      telemetry.recordError({category: 'protocol', stage: 'message', code: 'terminal_error', reason, retryable: false});
+    }
+    await telemetry.flush();
+
+    const body = JSON.parse(fetch.mock.calls[0]![1].body as string);
+    const metrics = body.resourceMetrics[0].scopeMetrics[0].metrics;
+    const points = metrics
+      .filter((metric: {name: string}) => metric.name === 'checkout_kit_error')
+      .flatMap((metric: {sum: {dataPoints: unknown[]}}) => metric.sum.dataPoints);
+    expect(points).toHaveLength(2);
+    for (const reason of ['cart_expired', 'unknown']) {
+      expect(points).toContainEqual(expect.objectContaining({
+        asInt: '1',
+        attributes: expect.arrayContaining([
+          {key: 'code', value: {stringValue: 'terminal_error'}},
+          {key: 'reason', value: {stringValue: reason}},
+        ]),
+      }));
+    }
   });
 
   it('never includes raw error or protocol data in its API payload', async () => {

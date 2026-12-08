@@ -22,12 +22,9 @@ Use Node 22.13+ (or a supported newer LTS release), Xcode 26+, and JDK 17.
 The Android sample uses Gradle 9.4.1, Android SDK/Build Tools 37, and targets API 36.
 TypeScript stays on 5.9 while the declaration bundler uses API Extractor's 5.9 compiler.
 
-If you've cloned the repo and want to run the sample app, Shopify employees can
-run `dev up` and `dev react-native <command>` from the repo root or any
-platform directory (`dev rn` is an alias). Run `dev rn pod-install` when iOS
-pods need to be installed. The underlying
-`pnpm` commands below are run from
-`platforms/react-native`:
+The following commands run from `platforms/react-native`. The iOS sample uses
+SwiftPM and XcodeGen; install the tools pinned in `platforms/swift/Mintfile`
+before generating it. Native iOS unit tests still use the CocoaPods harness.
 
 1. Install the NPM dependencies
 
@@ -35,10 +32,10 @@ pods need to be installed. The underlying
    pnpm install
    ```
 
-2. Install iOS dependencies. (N.b. Android dependencies are automatically installed by Gradle)
+2. Generate the iOS project and dependencies. Android dependencies are installed by Gradle.
 
    ```sh
-   pnpm run pod-install
+   pnpm sample spm
    ```
 
 3. Build the Native Module
@@ -61,27 +58,89 @@ pods need to be installed. The underlying
    pnpm sample android
    ```
 
+## Swift Package Manager consumer tests
+
+The npm package includes an iOS Swift package for React Native's experimental
+SwiftPM autolinker. Test the packed package in a minimal consumer app:
+
+```sh
+pnpm module test:swiftpm
+pnpm module test:swiftpm --configuration Debug
+```
+
+The default runs Debug and Release simulator tests. It generates the Xcode
+project, Codegen output, and JavaScript bundle under `build/swiftpm-consumer`.
+The consumer exercises native configuration, accelerated-button events, and
+configuration updates after mount using synthetic storefront configuration.
+Its Podfile lets the React Native CLI discover the generated iOS project.
+It resolves the published Swift SDK pinned by `checkoutKit.nativeSdkVersions`.
+Update `test/swiftpm-consumer/Package.resolved` when changing that iOS pin.
+
+## Swift Package Manager sample
+
+The iOS sample uses React Native's experimental SwiftPM integration and a project
+generated with XcodeGen. Install the npm dependencies and the Mint tools in
+`platforms/swift/Mintfile`, then run:
+
+```sh
+pnpm module build
+pnpm sample build:ios
+./scripts/open --ios
+../../e2e/scripts/run_local_e2e react-native-ios
+```
+
+Use `pnpm sample spm` from this directory to regenerate without a build. The build command defaults to Debug and
+Release; it accepts `--configuration Debug|Release` and `--destination`. The
+generated project is `sample/ios/CheckoutKitReactNativeDemo.xcodeproj`. Keep
+its XcodeGen spec, rather than generated project files, in source control.
+
+The checkout tests run the matrix-selected Maestro flows in Release with bundled
+JavaScript and do not need Metro. The picker, tags, and `--device` still work.
+CI builds Debug and Release and runs one SwiftPM checkout suite. Device archives,
+simulator install artifacts, and TestFlight builds also use SwiftPM.
+
+The sample's empty Podfile lets React Native CLI 20 discover its generated iOS
+project. It declares no Pods, and automatic Pod installation is disabled.
+The published library retains its podspec, and `pnpm sample test:ios` retains the
+CocoaPods native unit-test harness.
+
+Five native sample dependencies currently require committed SwiftPM patches.
+Gesture Handler, Screens, and secure random values use upstream manifests. These
+dependencies and patches belong to the sample and are excluded from the
+published SDK. PKCE uses `@noble/hashes` with `react-native-get-random-values`
+for secure randomness.
+
+Screens 5 is pinned to a beta release in the sample for its upstream SwiftPM
+support. The published library does not depend on that sample version.
+
+The sample resolves the published Swift SDK. Update
+`sample/ios/Package.resolved` alongside the consumer resolution when changing
+the iOS SDK pin. After changing dependencies, regenerate the
+SwiftPM project with `pnpm sample spm` before building it in Xcode.
+
 ## Local SDK development (`--local`)
 
-The RN module wraps the Shopify Swift and Android SDKs, which live in this same monorepo at `platforms/swift/` and `platforms/android/`. The sample app builds against the **published** artifacts on CocoaPods / Maven Central — the same path CI takes.
+The RN module wraps the Shopify Swift and Android SDKs, which live in this same monorepo at `platforms/swift/` and `platforms/android/`. The sample app builds against the **published** artifacts through SwiftPM / Maven Central, matching CI. The iOS native unit-test harness still uses CocoaPods.
 
 **Most work does not need `--local`.** Before reaching for it, check whether the native API you need already exists in the published version pinned at `checkoutKit.nativeSdkVersions` in `package.json`. If it does, build normally. Editing `platforms/swift/` or `platforms/android/` does not on its own require the flag.
 
 `--local` is for one case: you changed the Swift or Kotlin **public API** and want to integrate the RN side against it before that native version ships.
 
 ```sh
-dev rn android --local        # publishes lib to ~/.m2/ then builds the sample against it
-dev rn ios --local            # builds the sample against the local Swift SDK
-dev rn pod-install --local    # re-resolve iOS pods against the local Swift SDK
-dev rn test android --local   # RN module Android tests against the local Android SDK
+pnpm sample android --local        # publishes lib to ~/.m2/ then builds the sample against it
+pnpm sample test:ios --local       # native integration tests against the local Swift SDK
+./scripts/test_android --local   # RN module Android tests against the local Android SDK
 ```
 
-While you do this, CI stays red and the PR is not mergeable — CI resolves published artifacts only. It becomes mergeable when the native release lands on CocoaPods and Maven Central and `nativeSdkVersions` is bumped to it. That red state is expected, not a problem to work around.
+The SwiftPM sample currently requires the published SDK and rejects `--local`.
+Use the native unit-test harness to validate an unreleased Swift API.
+
+CI resolves published artifacts only. A React Native integration using an unreleased API becomes mergeable once the native SDK is published to every supported channel and `nativeSdkVersions` is bumped to it. Before adopting an API available only through SwiftPM, migrate the native test harness and decide the library's CocoaPods compatibility policy.
 
 ### How it works
 
 - **Android**: every `--local` invocation runs `scripts/publish_android_snapshot`, which publishes the current local `com.shopify:embedded-checkout-protocol` and `com.shopify:checkout-kit` versions to `~/.m2/` via the Android Gradle build. The sample's `build.gradle` uses exclusive Maven Local resolution for those modules, so validation fails rather than falling back to a published artifact if the local publish is missing.
-- **iOS**: with `--local`, the Podfile injects `pod "ShopifyCheckoutKit", :path => "../../../../"` (the repo root, where `ShopifyCheckoutKit.podspec` lives). CocoaPods reads Swift sources from `platforms/swift/` directly.
+- **iOS native tests**: with `--local`, the integration app's Podfile resolves the SDK from the repo root, where `ShopifyCheckoutKit.podspec` lives. CocoaPods reads Swift sources from `platforms/swift/` directly.
 
 Internally `--local` exports `USE_LOCAL_SDK=1` before invoking the underlying tool. Pass the flag rather than exporting the variable in your shell profile — an ambient `USE_LOCAL_SDK=1` silently applies to every later build.
 
@@ -89,17 +148,17 @@ Internally `--local` exports `USE_LOCAL_SDK=1` before invoking the underlying to
 
 CI uses the published path and never sets the flag. Two guards keep it that way:
 
-- `scripts/check_published_podfile_lock` fails the iOS jobs if a committed `Podfile.lock` resolves `ShopifyCheckoutKit` from a local path. Regenerate with `env -u USE_LOCAL_SDK dev rn pod-install`.
-- `scripts/check_no_local_sdk_default` fails the Android jobs if `USE_LOCAL_SDK=1` is hardcoded into a script, `dev.yml`, or a workflow, or if `mavenLocal()` is added outside the `useLocalSdk` branch. The sample Gradle build also aborts when the variable is set while `CI` is set.
+- `scripts/check_published_podfile_lock` fails the native iOS test job if its committed `Podfile.lock` resolves `ShopifyCheckoutKit` from a local path. Regenerate with `env -u USE_LOCAL_SDK pnpm sample test:ios`.
+- `scripts/check_no_local_sdk_default` fails the Android jobs if `USE_LOCAL_SDK=1` is hardcoded into a script, development configuration, or a workflow, or if `mavenLocal()` is added outside the `useLocalSdk` branch. The sample Gradle build also aborts when the variable is set while `CI` is set.
 
 Local mode has to stay an explicit command-line choice. Hardcoding it makes local runs disagree with CI, and because Maven Local keeps the same version across republishes, it can quietly resolve a stale artifact from `~/.m2`.
 
 ### Gotchas
 
-- **iOS**: non-local runs use `pod install`, while `dev rn ios --local` and `dev rn pod-install --local` run a targeted update for the `ShopifyCheckoutKit` pods so CocoaPods re-resolves the local SDK path.
+- **iOS native tests**: non-local runs use `pod install`, while `pnpm sample test:ios --local` runs a targeted update for the `ShopifyCheckoutKit` pods so CocoaPods re-resolves the local SDK path.
 - **Android (CLI)**: covered automatically by the publish script — every `--local` run re-publishes the local Android and Kotlin protocol artifacts before building.
-- **Android (Android Studio)**: when running the sample via Android Studio's Run button after editing `platforms/android/**` or `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/**`, run `platforms/react-native/scripts/publish_android_snapshot` once manually (with `USE_LOCAL_SDK=1`) or run `dev rn android --local` from a terminal to refresh `~/.m2/`.
-- The flag affects **only the RN build**. The standalone Swift and Android SDK builds (`dev android build`, `swift build`, etc.) are unaffected.
+- **Android (Android Studio)**: when running the sample via Android Studio's Run button after editing `platforms/android/**` or `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/**`, run `platforms/react-native/scripts/publish_android_snapshot` once manually (with `USE_LOCAL_SDK=1`) or run `pnpm sample android --local` from a terminal to refresh `~/.m2/`.
+- The flag affects **only the RN build**. The standalone Swift and Android SDK builds (`(cd ../android && ./gradlew build)`, `swift build`, etc.) are unaffected.
 
 ## Optional: Speed up builds with sccache
 
@@ -115,11 +174,10 @@ cargo install sccache
 # Other systems: see https://github.com/mozilla/sccache#installation
 ```
 
-The build scripts will automatically detect and use sccache if available. On Android, React Native's CMake files look for a command named `ccache`, so the sample Android scripts put an sccache-backed compatibility command first on `PATH`. If you encounter any build issues, you can temporarily disable it:
+The Android build scripts detect and use sccache if available. React Native's CMake files look for a command named `ccache`, so the sample Android scripts put an sccache-backed compatibility command first on `PATH`. If you encounter any build issues, you can temporarily disable it:
 
 ```sh
 # Disable sccache for a single build
-SCCACHE=false pnpm sample ios
 SCCACHE=false pnpm sample android
 ```
 
@@ -202,8 +260,8 @@ pnpm sample format
 pnpm module format:swift
 ```
 
-Lint commands are read-only. `dev rn format` runs all three formatting commands
-above; `dev rn lint` checks JS/TS and Swift without applying corrections.
+Lint commands are read-only. `(pnpm module format && pnpm sample format && pnpm module format:swift)` runs all three formatting commands
+above; `(./scripts/lint_swift && pnpm module lint && pnpm sample lint)` checks JS/TS and Swift without applying corrections.
 
 ## Testing
 
@@ -232,10 +290,10 @@ from `platforms/react-native`.
 pnpm install
 ```
 
-### Install Cocoapods
+### Generate the SwiftPM iOS project
 
 ```sh
-pnpm run pod-install
+pnpm sample spm
 ```
 
 ### Build the local module
@@ -246,11 +304,9 @@ pnpm module build
 
 ### Update sample configuration
 
-From the repo root or this platform directory, run `dev up` to create or sync
-the sample app dotenv file from the root `.env`.
-
-If you are not using `dev`, copy `.env.example` from the repo root to `.env`,
-fill in local values, then run `scripts/setup_storefront_env`.
+From the repository root, copy `.env.example` to `.env`, fill in local values,
+then run `scripts/setup_storefront_env` to create or sync the sample app dotenv
+file. Keep these values untracked.
 
 ```
 # Storefront Details

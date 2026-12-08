@@ -18,6 +18,15 @@ export type TelemetryErrorStage =
   | 'message'
   | 'presentation';
 
+export type TelemetryErrorReason =
+  | 'storefront_password_required'
+  | 'customer_account_required'
+  | 'cart_expired'
+  | 'cart_completed'
+  | 'invalid_cart'
+  | 'unrecoverable_failure'
+  | 'unknown';
+
 export type TelemetryErrorCode =
   | '4xx'
   | '5xx'
@@ -58,10 +67,13 @@ export type TelemetryNavigationDurationResult = 'success' | 'failure';
 
 export type TelemetryReadyDurationResult = 'ready' | 'not_ready';
 
+/** The closed `product` values of the metrics contract. */
 export type TelemetryProduct =
   | 'checkout_kit'
   | 'accelerated_checkouts'
-  | 'customer_auth';
+  | 'customer_auth'
+  | 'shop_pay'
+  | 'universal_checkout';
 
 export type TelemetryPlatform = 'web';
 
@@ -69,6 +81,7 @@ export interface TelemetryErrorMetric {
   category: TelemetryErrorCategory;
   stage: TelemetryErrorStage;
   code: TelemetryErrorCode;
+  reason?: TelemetryErrorReason;
   retryable: boolean;
   isRetry?: boolean;
 }
@@ -123,7 +136,7 @@ export interface CheckoutKitTelemetryOptions {
   /** Additional fixed method labels owned by the calling protocol implementation. */
   protocolMethods?: readonly string[];
   /** A fixed product label owned by the calling implementation. Defaults to `checkout_kit`. */
-  product?: TelemetryProduct | (string & {});
+  product?: TelemetryProduct;
 }
 
 export interface CheckoutKitTelemetryTestingOptions extends CheckoutKitTelemetryOptions {

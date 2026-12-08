@@ -1,0 +1,578 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Shop Pay — Host",
+    "description": "Methods the host receives from Shop Pay. `ep.update_request` applies only when the host completes the checkout, `ep.update` only when Shop Pay does.",
+    "version": "2026-08-25"
+  },
+  "methods": [
+    {
+      "name": "ep.error",
+      "description": "Element notifies host that a session-level error, unrelated to the resource, has occurred.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "error",
+          "description": "Session-level error raised by the element.",
+          "required": true,
+          "schema": {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ep.complete",
+      "description": "Shop Pay notifies host that order has been placed successfully.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Completed checkout.",
+          "required": true,
+          "schema": {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ep.ready_request",
+      "description": "Initiates the Embedded Protocol. Element declares which capabilities it supports and requests any additional authorization, host responds with optional channel upgrade or auth credential.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "auth",
+          "description": "Authorization the element requests.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/auth"
+          }
+        },
+        {
+          "name": "capabilities",
+          "description": "Capabilities the element supports.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/capabilities"
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.ready_result",
+        "schema": {
+          "$ref": "#/components/schemas/ready_result"
+        }
+      }
+    },
+    {
+      "name": "ep.auth_request",
+      "description": "Augments Embedded Protocol by doing auth exchanges per element requirement. Can be used by element to refresh a previously exchanged authorization.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "auth",
+          "description": "Authorization the element requests.",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/auth"
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.auth_result",
+        "schema": {
+          "$ref": "#/components/schemas/auth_result"
+        }
+      }
+    },
+    {
+      "name": "ep.get_request",
+      "description": "Shop Pay requests host's current copy of the checkout.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "The checkout to return; absent to ask for every checkout.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/checkout_partial"
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.get_result",
+        "schema": {
+          "oneOf": [
+            {
+              "description": "Checkout state from host.",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/success"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "checkout": {
+                      "description": "Host's current copy of the checkout; absent when none was named.",
+                      "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ep.update_request",
+      "description": "Non-finalizer requests finalizer to apply a change to the checkout.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Checkout with the proposed change.",
+          "required": true,
+          "schema": {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.update_result",
+        "schema": {
+          "oneOf": [
+            {
+              "description": "Checkout state after the update.",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/success"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "checkout": {
+                      "description": "Checkout update with the change applied.",
+                      "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+                    }
+                  },
+                  "required": [
+                    "checkout"
+                  ]
+                }
+              ]
+            },
+            {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ep.update",
+      "description": "Finalizer notifies non-finalizer that the checkout has changed.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Current checkout state.",
+          "required": true,
+          "schema": {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ep.window.open_request",
+      "description": "Element requests host to open a window at the URL.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "url",
+          "description": "The URL of the resource to present.",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        {
+          "name": "presentation",
+          "description": "How to present the window.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/presentation"
+          }
+        },
+        {
+          "name": "connected",
+          "description": "Whether to connect the window to the element over a MessagePort.",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.window.open_result",
+        "schema": {
+          "$ref": "#/components/schemas/window_open_result"
+        }
+      }
+    },
+    {
+      "name": "ep.window.start",
+      "description": "Element notifies host that a window has started and is interactive; show it if it is not already.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "description": "ID of the window.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ep.window.resize_request",
+      "description": "Element requests host to resize a window.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "description": "ID of the window.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "presentation",
+          "description": "The new size.",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/presentation"
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.window.resize_result",
+        "schema": {
+          "$ref": "#/components/schemas/result"
+        }
+      }
+    },
+    {
+      "name": "ep.window.dismiss",
+      "description": "Element asks host to dismiss a window.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "description": "ID of the window.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "messages",
+          "description": "Messages explaining the dismissal.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/message.json"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ep.commit_request",
+      "description": "Shop Pay requests host to accept the checkout before it is submitted: the host completes it when it completes the checkout, and echoes it back when Shop Pay does.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Checkout as agreed, with the payment instrument, before it is submitted.",
+          "required": true,
+          "schema": {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.commit_result",
+        "schema": {
+          "oneOf": [
+            {
+              "description": "Checkout state the host accepts.",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/success"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "checkout": {
+                      "description": "Completed checkout when the host completes; the same checkout, echoed, when Shop Pay does.",
+                      "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+                    }
+                  },
+                  "required": [
+                    "checkout"
+                  ]
+                }
+              ]
+            },
+            {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "components": {
+    "schemas": {
+      "auth": {
+        "description": "Authorization request from the element.",
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "properties": {
+          "type": {
+            "description": "The type of authorization data the element is requesting from the host.",
+            "type": "string",
+            "examples": [
+              "oauth",
+              "api_key",
+              "jwt"
+            ]
+          }
+        }
+      },
+      "capabilities": {
+        "description": "Set of capability names.",
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z_]+(?:\\.[a-z_]+)*$"
+        }
+      },
+      "ready_result": {
+        "description": "Handshake success or error.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ready_success"
+          },
+          {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+          }
+        ]
+      },
+      "ready_success": {
+        "description": "Handshake response from host.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/success"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "upgrade": {
+                "description": "Channel upgrade instructions. If present, switch to provided MessagePort.",
+                "type": "object",
+                "required": [
+                  "port"
+                ],
+                "properties": {
+                  "port": {
+                    "description": "MessagePort for upgraded channel. Runtime type is MessagePort.",
+                    "$ref": "#/components/schemas/port"
+                  }
+                }
+              },
+              "credential": {
+                "description": "Requested authorization. Some common examples include API key and OAuth token.",
+                "type": "string"
+              }
+            },
+            "not": {
+              "required": [
+                "upgrade",
+                "credential"
+              ]
+            }
+          }
+        ]
+      },
+      "success": {
+        "description": "Success response, with optional messages.",
+        "type": "object",
+        "required": [
+          "ucp"
+        ],
+        "properties": {
+          "ucp": {
+            "description": "UCP metadata, without services, capabilities, or payment handlers.",
+            "allOf": [
+              {
+                "$ref": "https://ucp.dev/2026-08-25/schemas/ucp.json#/$defs/success"
+              },
+              {
+                "properties": {
+                  "services": false,
+                  "capabilities": false,
+                  "payment_handlers": false
+                }
+              }
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/message.json"
+            }
+          }
+        }
+      },
+      "port": {
+        "description": "MessagePort for a channel.",
+        "type": "object"
+      },
+      "auth_result": {
+        "description": "Auth success or error.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/auth_success"
+          },
+          {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+          }
+        ]
+      },
+      "auth_success": {
+        "description": "Auth response from host containing the requested authorization data.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/success"
+          },
+          {
+            "type": "object",
+            "required": [
+              "credential"
+            ],
+            "properties": {
+              "credential": {
+                "description": "Requested authorization. Some common examples include API key and OAuth token.",
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "checkout_partial": {
+        "description": "Reference to a checkout by ID.",
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "description": "ID of the checkout.",
+            "type": "string"
+          }
+        }
+      },
+      "result": {
+        "description": "Success or error response.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/success"
+          },
+          {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+          }
+        ]
+      },
+      "presentation": {
+        "description": "How the element wants a window presented, and at what size. The host presents the window as asked; the UI around it (a sheet, a dialog) is its own.",
+        "type": "object",
+        "properties": {
+          "type": {
+            "description": "`window`: open the URL as a top-level window (a popup on the web, a webview of its own in an app), a first-party context for its cookies. `modal`: embed the URL in an iframe in the host's own UI. Sent on `ep.window.open_request`; absent on `ep.window.resize_request`, because a window's type cannot change. A host that receives no type presents the window as it sees fit.",
+            "type": "string",
+            "enum": [
+              "window",
+              "modal"
+            ]
+          },
+          "width": {
+            "description": "The width the element asks for, in CSS pixels.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "description": "The height the element asks for, in CSS pixels.",
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "window_open_result": {
+        "description": "Window open success or error.",
+        "oneOf": [
+          {
+            "description": "Acknowledgement that the host handled the request.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/success"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "window"
+                ],
+                "properties": {
+                  "window": {
+                    "description": "The window the host opened.",
+                    "type": "object",
+                    "required": [
+                      "id"
+                    ],
+                    "properties": {
+                      "id": {
+                        "description": "ID of the window.",
+                        "type": "string"
+                      },
+                      "port": {
+                        "description": "Present iff the host connected the window (`connected: true` honoured). Absent when the host did not connect it.",
+                        "$ref": "#/components/schemas/port"
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+          }
+        ]
+      }
+    }
+  }
+}

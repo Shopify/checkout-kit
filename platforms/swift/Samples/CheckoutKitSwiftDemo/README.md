@@ -66,19 +66,13 @@ Do not edit files in `Generated/` by hand. Update `.graphql` files and regenerat
 
 ## Setup
 
-1. From the repo root or this platform directory, create or sync the shared
-   sample configuration:
+From the repository root, copy `.env.example` to `.env`, fill in your
+storefront values, then create or sync the sample configuration:
 
-   ```bash
-   dev up
-   ```
-
-   If you are not using `dev`, copy the repo-root `.env.example` to `.env`,
-   fill in local values, then run:
-
-   ```bash
-   scripts/setup_storefront_env
-   ```
+```bash
+scripts/setup_storefront_env
+(cd platforms/swift && ../../scripts/swift_mint bootstrap && ./Scripts/generate_xcode_projects --spec Samples/CheckoutKitSwiftDemo/project.yml)
+```
 
 Optional values enable Customer Account API and buyer identity demo flows:
 
@@ -89,9 +83,106 @@ EMAIL=test.buyer@example.com
 PHONE=+16135550123
 ```
 
-The setup script generates this sample's `Storefront.xcconfig` and Xcode project files.
+Install Mint first (for example, `brew install mint`). Configuration setup writes
+this sample's `Storefront.xcconfig`. The second command bootstraps the pinned
+Mintfile tools and generates the ignored Xcode project before you open it.
 
 Open the project in Xcode, let Swift Package Manager resolve dependencies, then build and run.
+
+## Apollo tools
+
+Both verification recipes below require `curl`, `tar`, and `shasum` with
+SHA-256 support on `PATH`; provision those through your trusted platform
+package manager first.
+
+Schema downloads require Rover on `PATH`. The following recipe uses the fixed
+[official Rover 0.34.1 release](https://github.com/apollographql/rover/releases/tag/v0.34.1)
+and verifies each supported archive before extraction. It supports macOS and
+glibc Linux on ARM64 or x86-64; other hosts need a separately verified release
+archive, not an unchecked remote-installer shortcut.
+
+```sh
+(
+  set -e
+  version=0.34.1
+  case "$(uname -s)/$(uname -m)" in
+    Darwin/arm64)
+      target=aarch64-apple-darwin
+      digest=7162285cf77cc46b0f1fe852bc64038decc6bbf60d597d7858008f7ef39c50c5 ;;
+    Darwin/x86_64)
+      target=x86_64-apple-darwin
+      digest=d941aae1e9eb10c877dbe51943faf039087b6625440e5a7588ecadba13acb278 ;;
+    Linux/aarch64)
+      target=aarch64-unknown-linux-gnu
+      digest=91563398f30caacc1ad4ef3861b8569c7cbdd1c9d257bf15a50a96d9e0e286d3 ;;
+    Linux/x86_64)
+      target=x86_64-unknown-linux-gnu
+      digest=fff40731e5f8f198bb7474b32a8cec5ed8025e34fd00ef59f3077a2001b31b81 ;;
+    *) echo "Unsupported host for this verified Rover recipe" >&2; exit 1 ;;
+  esac
+  case "$target" in
+    *linux*) getconf GNU_LIBC_VERSION >/dev/null 2>&1 || { echo "This recipe requires glibc Linux" >&2; exit 1; } ;;
+  esac
+  archive="$(mktemp "${TMPDIR:-/tmp}/checkout-kit-rover.XXXXXX")"
+  trap 'rm -f "$archive"' EXIT
+  curl --fail --location --proto '=https' --tlsv1.2 \
+    "https://github.com/apollographql/rover/releases/download/v$version/rover-v$version-$target.tar.gz" \
+    --output "$archive"
+  printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c -
+  install_dir="${ROVER_BIN_DIR:-$HOME/.local/share/checkout-kit-tools/rover-$version}"
+  mkdir -p "$install_dir"
+  install_dir="$(cd "$install_dir" && pwd -P)"
+  tar -xzf "$archive" -C "$install_dir" --strip-components=1 dist/rover dist/README.md dist/LICENSE
+  chmod u+x "$install_dir/rover"
+  export PATH="$install_dir:$PATH"
+  test "$(rover --version)" = "Rover $version"
+)
+```
+
+The digests match that release's official asset metadata and archives. Stop if
+verification fails; do not bypass the checksum or execute an unchecked installer.
+After this recipe succeeds, normalize the verified directory and put its
+absolute path on `PATH` in the shell used for schema downloads. Run this from
+the same directory as installation when using a relative override:
+
+```sh
+ROVER_BIN_DIR="$(cd "${ROVER_BIN_DIR:-$HOME/.local/share/checkout-kit-tools/rover-0.34.1}" && pwd -P)" &&
+  export PATH="$ROVER_BIN_DIR:$PATH"
+```
+
+Stop if normalization fails. `ROVER_BIN_DIR` can select another local install
+directory; it is converted to an absolute path before export so later directory
+changes cannot select a different binary. The recipe makes no shell-profile
+changes, and `rover --version` must report `Rover 0.34.1` before running schema
+downloads. It does not change the managed Dev/World tool list.
+
+Code generation also requires the standalone Apollo iOS CLI in this sample
+directory; it is gitignored and **not** installed by Mint. The sample's committed
+`Package.resolved` pins Apollo iOS **2.2.0**. From the repository root, download
+the CLI for that same [official release](https://github.com/apollographql/apollo-ios/releases/tag/2.2.0),
+verify the published archive SHA-256, then extract only the CLI:
+
+```sh
+(
+  set -e
+  cd platforms/swift/Samples/CheckoutKitSwiftDemo
+  archive="$(mktemp "${TMPDIR:-/tmp}/checkout-kit-apollo-cli.XXXXXX")"
+  trap 'rm -f "$archive"' EXIT
+  curl --fail --location --proto '=https' --tlsv1.2 \
+    https://github.com/apollographql/apollo-ios/releases/download/2.2.0/apollo-ios-cli.tar.gz \
+    --output "$archive"
+  printf '%s  %s\n' 'a7608289ee55d7e4a6452c4111e0a969b2633bb44fda7bca72e11b60a851e42e' "$archive" | shasum -a 256 -c -
+  tar -xzf "$archive" apollo-ios-cli
+  chmod u+x apollo-ios-cli
+  ./apollo-ios-cli --version
+)
+```
+
+The digest above matches the official release asset metadata and was checked
+against the archive. Stop on a checksum failure; do not bypass it. When the
+approved Apollo dependency changes, update this CLI version and digest to match
+that release rather than changing the package pin to accommodate a local tool.
+Do not commit the downloaded CLI or archive.
 
 ## Updating the Storefront API version
 
@@ -99,13 +190,13 @@ Open the project in Xcode, let Swift Package Manager resolve dependencies, then 
 2. Sync the generated platform config:
 
    ```sh
-   dev up
+   scripts/setup_storefront_env
    ```
 
 3. Download the schema. This introspects your store's Storefront API and writes `schema.<version>.graphqls` into the sample app directory.
 
    ```sh
-   dev apollo download_schema swift swift
+   platforms/swift/Scripts/apollo_download_schema swift
    ```
 
 4. Update `.graphql` operations if the schema changed. For example, add a product field to `CheckoutKitSwiftDemo/Sources/Api/Queries/GetProducts.graphql` before regenerating types:
@@ -125,23 +216,22 @@ Open the project in Xcode, let Swift Package Manager resolve dependencies, then 
 5. Regenerate Swift types with the Apollo iOS CLI and this sample's `apollo-codegen-config.json`. This reads the schema and `.graphql` files, then regenerates Swift code in `CheckoutKitSwiftDemo/Sources/Generated/`.
 
    ```sh
-   dev apollo codegen swift swift
+   (cd platforms/swift/Samples/CheckoutKitSwiftDemo && ./apollo-ios-cli generate --path apollo-codegen-config.json)
    ```
 
 6. Build in Xcode and fix any compile errors from schema changes.
 
-## Dev commands reference
+## Commands reference
 
 All commands are run from the **repo root** (`checkout-kit/`):
 
 | Command | Description |
 |---------|-------------|
-| `dev apollo download_schema swift swift` | Download the Storefront API schema for this sample app |
-| `dev apollo codegen swift swift` | Regenerate Swift types from `.graphql` files |
-| `dev apollo codegen swift all` | Regenerate the Swift sample's types |
-| `dev swift lint` | Run SwiftLint + SwiftFormat checks |
-| `dev swift format` | Auto-format and apply safe lint autocorrections |
-| `dev swift build samples` | Build the Swift sample app |
+| `platforms/swift/Scripts/apollo_download_schema swift` | Download the Storefront API schema for this sample app |
+| `(cd platforms/swift/Samples/CheckoutKitSwiftDemo && ./apollo-ios-cli generate --path apollo-codegen-config.json)` | Regenerate Swift types from `.graphql` files |
+| `(cd platforms/swift && ./Scripts/lint)` | Run SwiftLint + SwiftFormat checks |
+| `(cd platforms/swift && ./Scripts/lint fix)` | Auto-format and apply safe lint autocorrections |
+| `(cd platforms/swift && ./Scripts/build_samples)` | Build the Swift sample app |
 
 ## Key files
 

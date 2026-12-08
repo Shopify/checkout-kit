@@ -113,7 +113,7 @@ A manually started pipeline has no pull request file list, so it selects every a
 
 ## The `ci-ios` pipeline
 
-`ci-ios` is the second pipeline in `e2e/bitrise.yml`. It runs the four macOS jobs that used to run on GitHub Actions: the Swift package tests, the Swift sample build and test, the React Native iOS sample build, and the React Native iOS tests. Bitrise reports one status per pipeline, so keeping it separate from `e2e` gives macOS CI and Maestro E2E their own results.
+`ci-ios` is the second pipeline in `e2e/bitrise.yml`. It runs nine jobs for Swift and React Native iOS builds, tests, and lint, CocoaPods validation, Swift API compatibility, and protocol consumer compatibility. Bitrise reports one status per pipeline, so keeping it separate from `e2e` gives macOS CI and Maestro E2E their own results.
 
 ### Its trigger carries no `changed_files`
 
@@ -123,7 +123,7 @@ Selection happens inside the pipeline instead. The Linux `ci-ios-plan` workflow 
 
 Both required pipelines start on every non-draft pull request and select their work at runtime.
 
-A manually started `ci-ios` pipeline selects all four macOS jobs. Choose the branch and `ci-ios` pipeline from the Bitrise **Start build** page to verify the complete iOS build and test suite. Like `e2e`, `ci-ios` has no push trigger and does not run automatically after a merge to `main`.
+Pushes to `main` start `ci-ios`. The planner uses the changed files from Bitrise. If the list is missing, incomplete, or reaches the 3,000-file limit, it runs the full suite. A manual `ci-ios` run also selects all nine jobs.
 
 ### The check is self-posted
 
@@ -233,8 +233,8 @@ and runs `scripts/generate_env_files`. That generates `.env` and `e2e/.env`;
 neither the key nor decrypted values enter an argument list or build log.
 
 Both committed EJSON files must use the same keypair because one Bitrise secret
-cannot hold two private keys. To change a value, run `dev secrets edit demo` or
-`dev secrets edit e2e` and commit the encrypted file.
+cannot hold two private keys. To change a value, run `scripts/secrets_edit edit demo` or
+`scripts/secrets_edit edit e2e` and commit the encrypted file.
 
 ## BrowserStack secrets
 
@@ -336,7 +336,7 @@ missing timing is shown as `—`. Workflow failures always take precedence over
 test recovery, including failures while exporting results.
 
 Each Tophat recipe names a `default_branch_workflow`, used by Quick Launch, and a
-`pull_request_workflow`, used by the PR comment's install links and `dev tophat`.
+`pull_request_workflow`, used by the PR comment's install links and `ruby scripts/tophat/dev_tophat`.
 Pull request recipes use the `e2e-maestro-*` workflows: each uploads the app it
 tests, plus the signed device IPA for iOS, so a branch's E2E run supplies its
 install links without another build. Tophat's `bitrise-branch` provider installs

@@ -20,10 +20,11 @@ struct CheckoutKitTelemetryTests {
         )
 
         let metric = TelemetryErrorMetric(
-            category: .http,
-            stage: .load,
-            code: .server,
-            retryable: true,
+            category: .protocol,
+            stage: .message,
+            code: .terminalError,
+            reason: .cartExpired,
+            retryable: false,
             isRetry: true
         )
         client.recordError(metric)
@@ -36,7 +37,13 @@ struct CheckoutKitTelemetryTests {
         let resourceMetrics = try #require(json["resourceMetrics"] as? [[String: Any]])
         let resource = try #require(resourceMetrics[0]["resource"] as? [String: Any])
         let resourceAttributes = try #require(resource["attributes"] as? [[String: Any]])
+        #if DEBUG
+            let expectedBuildType = "development"
+        #else
+            let expectedBuildType = "production"
+        #endif
         #expect(stringAttributes(resourceAttributes) == [
+            "build_type": expectedBuildType,
             "service.name": "checkout-kit",
             "service.version": "1.2.3",
             "telemetry.sdk.language": "swift",
@@ -50,6 +57,8 @@ struct CheckoutKitTelemetryTests {
         let pointAttributes = try #require(points[0]["attributes"] as? [[String: Any]])
         #expect(stringAttributes(pointAttributes)["product"] == "accelerated_checkouts")
         #expect(stringAttributes(pointAttributes)["platform"] == "react-native-swift")
+        #expect(stringAttributes(pointAttributes)["code"] == "terminal_error")
+        #expect(stringAttributes(pointAttributes)["reason"] == "cart_expired")
         #expect(stringAttributes(pointAttributes)["integration"] == nil)
         #expect(boolAttributes(pointAttributes)["is_retry"] == true)
         #expect(points[0]["asInt"] as? String == "2")
@@ -89,6 +98,8 @@ struct CheckoutKitTelemetryTests {
         }
         #expect(Set(products.compactMap { $0 }) == ["checkout_kit", "accelerated_checkouts"])
         for point in points {
+            let attributes = try #require(point["attributes"] as? [[String: Any]])
+            #expect(stringAttributes(attributes)["reason"] == nil)
             #expect(point["asInt"] as? String == "1")
         }
     }

@@ -55,6 +55,7 @@ import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetry
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorCategory
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorCode
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorMetric
+import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorReason
 import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorStage
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationDurationMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryNavigationDurationResult
@@ -77,6 +78,8 @@ internal class CheckoutWebView private constructor(
 
     internal constructor(context: Context, webMessageTransport: WebMessageTransport) :
         this(context, null, webMessageTransport)
+
+    internal val telemetry get() = CheckoutTelemetry.recorder(context)
 
     internal var listener = CheckoutWebViewListener(NoopCheckoutListener())
         private set
@@ -230,12 +233,13 @@ internal class CheckoutWebView private constructor(
         val preloaded: Boolean,
     )
 
-    internal fun recordTerminalProtocolFailureTelemetry() {
-        CheckoutTelemetry.recorder.recordError(
+    internal fun recordTerminalProtocolFailureTelemetry(reason: TelemetryErrorReason) {
+        telemetry.recordError(
             TelemetryErrorMetric(
                 category = TelemetryErrorCategory.Protocol,
                 stage = TelemetryErrorStage.Message,
                 code = TelemetryErrorCode.TerminalError,
+                reason = reason,
                 retryable = false,
                 isRetry = didRetryCheckoutRequest,
             ),
@@ -262,7 +266,7 @@ internal class CheckoutWebView private constructor(
     ) {
         val timing = readyTiming ?: return
         readyTiming = null
-        CheckoutTelemetry.recorder.recordReadyDuration(
+        telemetry.recordReadyDuration(
             TelemetryReadyDurationMetric(
                 milliseconds = (nowMillis - timing.startedAtMillis).toDouble(),
                 result = result,
@@ -274,7 +278,7 @@ internal class CheckoutWebView private constructor(
     private fun recordNavigationDuration(result: TelemetryNavigationDurationResult) {
         val timing = navigationTiming ?: return
         navigationTiming = null
-        CheckoutTelemetry.recorder.recordNavigationDuration(
+        telemetry.recordNavigationDuration(
             TelemetryNavigationDurationMetric(
                 milliseconds = (SystemClock.elapsedRealtime() - timing.startedAtMillis).toDouble(),
                 result = result,
@@ -325,7 +329,7 @@ internal class CheckoutWebView private constructor(
             )
             if (wasBackgroundedUnconsumedPreload || !shouldDeliverLifecycleFailure) return true
 
-            CheckoutTelemetry.recorder.recordError(
+            telemetry.recordError(
                 TelemetryErrorMetric(
                     category = TelemetryErrorCategory.RenderProcess,
                     stage = TelemetryErrorStage.Presentation,
@@ -373,7 +377,7 @@ internal class CheckoutWebView private constructor(
                 val checkoutRequest = requireNotNull(checkoutRequest)
                 didRetryCheckoutRequest = true
                 checkoutRequestRetryReason = CheckoutTelemetry.retryReason(error?.errorCode)
-                CheckoutTelemetry.recorder.recordNavigationRetry(
+                telemetry.recordNavigationRetry(
                     TelemetryNavigationRetryMetric(
                         reason = requireNotNull(checkoutRequestRetryReason),
                         result = TelemetryNavigationRetryResult.Started,
@@ -391,7 +395,7 @@ internal class CheckoutWebView private constructor(
             val isMainFrame = request?.isForMainFrame == true
             if (isMainFrame) {
                 if (didRetryCheckoutRequest) {
-                    CheckoutTelemetry.recorder.recordNavigationRetry(
+                    telemetry.recordNavigationRetry(
                         TelemetryNavigationRetryMetric(
                             reason = checkoutRequestRetryReason ?: TelemetryNavigationRetryReason.Unknown,
                             result = TelemetryNavigationRetryResult.Failed,
@@ -408,7 +412,7 @@ internal class CheckoutWebView private constructor(
                 handleClientError(request, it)
             }
             if (isMainFrame) {
-                CheckoutTelemetry.recorder.recordError(
+                telemetry.recordError(
                     TelemetryErrorMetric(
                         category = TelemetryErrorCategory.Navigation,
                         stage = TelemetryErrorStage.Load,
@@ -447,7 +451,7 @@ internal class CheckoutWebView private constructor(
                 }
             } else {
                 if (isMainFrame) {
-                    CheckoutTelemetry.recorder.recordError(
+                    telemetry.recordError(
                         TelemetryErrorMetric(
                             category = TelemetryErrorCategory.Http,
                             stage = TelemetryErrorStage.Load,

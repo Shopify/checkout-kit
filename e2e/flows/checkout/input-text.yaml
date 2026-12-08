@@ -1,0 +1,54 @@
+appId: ${E2E_APP_ID}
+---
+- evalScript: ${output.fieldInputChunks = [TEXT_TO_INPUT]}
+- runFlow:
+    when:
+      true: ${typeof INPUT_CHUNKS !== 'undefined'}
+    commands:
+      - evalScript: ${output.fieldInputChunks = JSON.parse(INPUT_CHUNKS)}
+- assertTrue:
+    condition: ${output.fieldInputChunks.length > 0 && output.fieldInputChunks.join('') === TEXT_TO_INPUT}
+    label: Verify input chunks contain the requested text
+- retry:
+    maxRetries: 1
+    commands:
+      - tapOn:
+          text: "${LOCATOR}"
+      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            platform: ios
+            true: ${typeof EXPECT_SOFTWARE_KEYBOARD === 'undefined' || EXPECT_SOFTWARE_KEYBOARD === 'true'}
+          commands:
+            - extendedWaitUntil:
+                visible: "^[Dd]elete$"
+                timeout: 5000
+      - runFlow: read-focused-text-field.yaml
+      - runFlow:
+          when:
+            true: ${!output.textFieldState.matches}
+          commands:
+            - runFlow:
+                when:
+                  true: ${!output.textFieldState.empty}
+                commands:
+                  - tapOn:
+                      text: "${LOCATOR}"
+                      focused: true
+                      point: "80%,75%"
+                  - eraseText: 100
+                  - runFlow: read-focused-text-field.yaml
+                  - assertTrue:
+                      condition: ${output.textFieldState.empty}
+                      label: Verify the field is empty before retyping
+            - evalScript: ${output.fieldInputChunkIndex = 0}
+            - repeat:
+                times: ${output.fieldInputChunks.length}
+                commands:
+                  - inputText: "${output.fieldInputChunks[output.fieldInputChunkIndex]}"
+                  - evalScript: ${output.fieldInputChunkIndex += 1}
+                  - waitForAnimationToEnd
+            - runFlow: read-focused-text-field.yaml
+      - assertTrue:
+          condition: ${output.textFieldState.matches}
+          label: Verify the field accepted the complete value

@@ -54,6 +54,17 @@ describe('coverage inventory', () => {
     expect([...swiftExposedRoots([baseline])].sort()).toEqual(['Checkout', 'Message']);
   });
 
+  test('reads module-qualified Swift interface references', () => {
+    const baseline = [
+      'public var messages: [EmbeddedCheckoutProtocol::Message]?',
+      'public var checkout: EmbeddedCheckoutProtocol::EmbeddedCheckoutProtocol.EmbeddedCheckoutProtocol::Checkout',
+      '// EmbeddedCheckoutProtocol::Comment',
+      'public func example(value: Swift::String = "EmbeddedCheckoutProtocol::StringLiteral")',
+    ].join('\n');
+
+    expect([...swiftExposedRoots([baseline])].sort()).toEqual(['Checkout', 'Message']);
+  });
+
   test('follows model fields', () => {
     const models = (entries) => new Map(entries.map(([name, fields]) => [name, fields.map(([field, type]) => ({name: field, type}))]));
     const inventory = buildInventory({
@@ -114,6 +125,28 @@ describe('coverage inventory', () => {
 
     expect([...graph.get('RequestDescriptor')].sort()).toEqual(['EventPayload', 'RequestMessage']);
     expect(members.get('RequestDescriptor')).toEqual(['method']);
+  });
+
+  test('follows module-qualified Swift extensions and signatures', () => {
+    const baseline = [
+      'public struct RequestDescriptor<Payload> where Payload : EmbeddedCheckoutProtocol::EventPayload {',
+      '  public let method: Swift::String',
+      '}',
+      'extension EmbeddedCheckoutProtocol::RequestDescriptor where Handler == EmbeddedCheckoutProtocol::RequestMessage<Payload> {',
+      '  public var result: EmbeddedCheckoutProtocol::EmbeddedCheckoutProtocol.EmbeddedCheckoutProtocol::Result {',
+      '    get',
+      '  }',
+      '}',
+      'extension EmbeddedCheckoutProtocol::EmbeddedCheckoutProtocol.EmbeddedCheckoutProtocol::Options {',
+      '  public var message: EmbeddedCheckoutProtocol::Message',
+      '}',
+    ].join('\n');
+    const {graph, members} = swiftBaselineGraph(baseline);
+
+    expect([...graph.get('RequestDescriptor')].sort()).toEqual(['EventPayload', 'RequestMessage', 'Result']);
+    expect(members.get('RequestDescriptor')).toEqual(['method', 'result']);
+    expect([...graph.get('Options')]).toEqual(['Message']);
+    expect(members.get('Options')).toEqual(['message']);
   });
 
   test('merges extensions and separates nested Swift types, aliases and instance members', () => {

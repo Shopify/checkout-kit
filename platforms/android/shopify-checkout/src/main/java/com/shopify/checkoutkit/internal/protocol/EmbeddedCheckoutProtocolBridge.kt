@@ -7,9 +7,9 @@ import com.shopify.checkoutkit.checkout.PreloadState
 import com.shopify.checkoutkit.checkout.ShopifyCheckout
 import com.shopify.checkoutkit.checkout.ShopifyCheckout.Companion.log
 import com.shopify.checkoutkit.internal.concurrent.onMainThread
-import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetry
 import com.shopify.checkoutkit.internal.telemetry.TelemetryConfirmationReachedMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryDecodeFailureType
+import com.shopify.checkoutkit.internal.telemetry.TelemetryErrorReason
 import com.shopify.checkoutkit.internal.telemetry.TelemetryProtocolDecodeErrorMetric
 import com.shopify.checkoutkit.internal.telemetry.TelemetryProtocolMethod
 import com.shopify.checkoutkit.internal.web.CheckoutWebView
@@ -133,7 +133,7 @@ internal class EmbeddedCheckoutProtocolBridge(
      */
     private fun recordConfirmationReached(adapter: CheckoutEventAdapter) {
         if (!adapter.hasCompleted && !view.isOnConfirmationPage()) return
-        CheckoutTelemetry.recorder.recordConfirmationReached(
+        view.telemetry.recordConfirmationReached(
             TelemetryConfirmationReachedMetric(completionReceived = adapter.hasCompleted),
         )
     }
@@ -314,7 +314,7 @@ internal class EmbeddedCheckoutProtocolBridge(
         // Direct protocol subscribers receive the complete terminal ECP payload before lifecycle handling.
         handleClientMessage(CheckoutProtocol.error.method, message)
 
-        val failure = runCatching { CheckoutProtocol.error.decode(params) }
+        val (failure, telemetryReason) = runCatching { CheckoutProtocol.error.decode(params) }
             .onFailure {
                 // A terminal error with a valid envelope but undecodable params is a
                 // malformed message even when nothing subscribes to `ec.error`.
@@ -322,7 +322,7 @@ internal class EmbeddedCheckoutProtocolBridge(
             }
             .getOrNull()
             ?.let(CheckoutException::terminalProtocol)
-            ?: CheckoutException.sdk("Embedded checkout sent an invalid terminal error.")
+            ?: (CheckoutException.sdk("Embedded checkout sent an invalid terminal error.") to TelemetryErrorReason.Unknown)
 
         onMainThread {
             if (view.hasHandledTerminalFailure) {
@@ -344,7 +344,7 @@ internal class EmbeddedCheckoutProtocolBridge(
             ) {
                 return@onMainThread
             }
-            view.recordTerminalProtocolFailureTelemetry()
+            view.recordTerminalProtocolFailureTelemetry(telemetryReason)
             view.listener.onCheckoutViewFailedWithError(failure)
         }
     }
@@ -356,7 +356,7 @@ internal class EmbeddedCheckoutProtocolBridge(
     private fun recordDecodeErrorOnce(method: String, failureType: TelemetryDecodeFailureType) {
         if (decodeErrorRecordedForMessage) return
         decodeErrorRecordedForMessage = true
-        CheckoutTelemetry.recorder.recordProtocolDecodeError(
+        view.telemetry.recordProtocolDecodeError(
             TelemetryProtocolDecodeErrorMetric(
                 method = TelemetryProtocolMethod.fromMethod(method),
                 failureType = failureType,

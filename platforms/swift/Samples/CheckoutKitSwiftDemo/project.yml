@@ -3,14 +3,14 @@ options:
   minimumXcodeGenVersion: 2.45.0
   deploymentTarget:
     iOS: "15.0"
-  xcodeVersion: "26.6"
+  xcodeVersion: "27.2"
   projectFormat: xcode16_0
 packages:
   ShopifyCheckoutKit:
     path: ../../../..
   Apollo:
     url: https://github.com/apollographql/apollo-ios.git
-    from: 2.0.0
+    from: 2.2.0
 configs:
   Debug: debug
   Release: release

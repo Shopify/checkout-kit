@@ -17,6 +17,7 @@ Pod::Spec.new do |s|
   s.source       = { :git => "https://github.com/Shopify/checkout-kit.git", :tag => "react-native/#{s.version}" }
 
   s.source_files = "ios/*.{h,m,mm,swift}"
+  s.exclude_files = "ios/Package.swift"
 
   s.dependency "React-Core"
 

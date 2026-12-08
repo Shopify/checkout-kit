@@ -7,37 +7,29 @@ platforms/
   react-native/  # React Native wrapper
   web/           # Web component package and sample app
 protocols/universal-commerce-protocol/embedded-checkout-protocol/        # cross-platform communication layer and protocol language artifacts based on UCP
+protocols/universal-commerce-protocol/embedded-protocol/                 # host-to-embedded-page protocol based on UCP: its OpenRPC contract and TypeScript bindings
 e2e/             # cross-platform end-to-end tests
 .github/         # workflows, issue templates, CODEOWNERS
 ```
 
-## Dev workflow
+## Local workflow
 
-> **AI agents:** All commands require the `shadowenv exec --` prefix to run inside the shadowenv-managed environment.
->
-> ```
-> shadowenv exec --dir <repo_root> -- /opt/dev/bin/dev up
-> shadowenv exec --dir <repo_root> -- /opt/dev/bin/dev test [ARGS]
-> ```
+Run the underlying tools directly. Commands below are relative to the repository
+root unless a platform directory is stated. Install the platform's dependencies
+first; see [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md) and its platform
+sections. Shopify employees have additional internal tooling.
 
-Run `dev` commands from the repo root or any platform directory. Use `dev up`
-before running commands when the environment may not be provisioned.
+- Android: `platforms/android/gradlew -p platforms/android test detekt lintRelease`.
+- Swift: `(cd platforms/swift && ./Scripts/lint && ./Scripts/xcode_run test ShopifyCheckoutKit-Package)`.
+- React Native: `pnpm --dir platforms/react-native test`, with native test commands
+  in [its contributing guide](platforms/react-native/CONTRIBUTING.md).
+- Web: `pnpm --dir platforms/web lint` and `pnpm --dir platforms/web test`.
+- Embedded Checkout Protocol: `protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/test.sh <kotlin|swift|typescript>`.
+- Embedded Protocol: `pnpm --dir protocols/universal-commerce-protocol/embedded-protocol test`.
 
-For platform-scoped work, prefer the root `dev.yml` commands:
-
-- Android: `dev android <command>`
-- Swift: `dev swift <command>`
-- React Native: `dev react-native <command>` or `dev rn <command>`
-- Web: `dev web <command>`
-
-Use `dev up` for setup and setup recovery.
-
-For protocol schema/model work, use `dev protocol <command>`.
-
-For cross-platform changes, use the repo-wide aggregates: `dev lint`,
-`dev test`, `dev check`, `dev format`, and `dev build`. Use
-`dev <platform> format` for formatting; `fix` remains an alias for existing
-workflows.
+Run all affected platforms for shared changes. Lint is read-only; use the
+platform formatter only when intentionally applying corrections. API baseline
+updates still require explicit authorization.
 
 ## Web public API contracts
 
@@ -48,14 +40,14 @@ update the contract, including when an API check fails. Fix the implementation
 or report the proposed interface changes instead. A request to change an
 implementation does not by itself authorize changing the contract.
 
-Run `dev web api check` to build and compare the Web SDK. The checker writes
+Run `pnpm --dir platforms/web api:check` to build and compare the Web SDK. The checker writes
 proposed declarations to `build/api/` and reports additions, removals, and
 changes. Build, test, check, and formatting commands must never rewrite the
 approved `api/` files. Keep them outside source compilation and formatter inputs.
 
 ## Swift Xcode builds
 
-Prefer the `dev swift ...` commands for Swift package and sample builds. When
+Use `platforms/swift/Scripts/xcode_run` and `build_samples` for Swift builds. When
 running `xcodebuild` directly for Swift package, Swift sample, or React Native
 iOS sample work, always include `-disableAutomaticPackageResolution` so Xcode
 uses the committed `Package.resolved` files instead of silently updating package
@@ -65,7 +57,8 @@ written into the repo-root Swift package lockfile.
 ## React Native and the native SDKs
 
 **Default: do not pass `--local`, and do not set `USE_LOCAL_SDK=1`.** React Native builds
-resolve the published native SDKs from CocoaPods and Maven Central. That is what CI does, and
+resolve the published native SDKs through SwiftPM for the iOS sample, CocoaPods for
+native iOS unit tests, and Maven Central for Android. That is what CI does, and
 it is what almost all React Native work needs.
 
 ### The question that decides it
@@ -90,7 +83,7 @@ Expect this state while you do it:
 
 - CI stays red and the PR is not mergeable. CI resolves published artifacts only. It does not
   accept a `Podfile.lock` or a Maven resolution produced by `--local`.
-- The PR becomes mergeable once the native release reaches CocoaPods and Maven Central and
+- The PR becomes mergeable once the native release reaches every supported channel and
   `checkoutKit.nativeSdkVersions` is bumped to it.
 
 This is a local development aid for early integration. It is not part of normal development.
@@ -100,7 +93,12 @@ This is a local development aid for early integration. It is not part of normal 
 The native SDK release and its React Native adoption are intentionally separate:
 
 1. Land and publish the Swift and/or Android public API.
-2. Once that version is available from CocoaPods and Maven Central, open a React Native PR that bumps `checkoutKit.nativeSdkVersions` and adopts the API.
+2. Once that version is available through the supported SwiftPM, CocoaPods, and Maven Central integrations, open a React Native PR that bumps `checkoutKit.nativeSdkVersions` and adopts the API.
+
+The iOS sample uses SwiftPM exclusively. The published wrapper still includes its
+podspec, and native unit tests still use CocoaPods. Before adopting a Swift API
+unavailable through CocoaPods, migrate that harness and decide the wrapper's
+CocoaPods compatibility policy.
 
 When reviewing either PR, do not report the absence of the other step as a defect. In
 particular, do not ask a native SDK PR to update the React Native pin or bridge in the
@@ -129,13 +127,13 @@ either way:
 
 ### What it does
 
-- iOS: wires CocoaPods to the in-repo `platforms/swift/` sources via a local path instead of a released pod version.
+- iOS native tests: wires CocoaPods to the in-repo `platforms/swift/` sources via a local path instead of a released pod version. The SwiftPM sample requires published SDKs and rejects local mode.
 - Android: publishes the in-repo Android SDK and Kotlin protocol artifacts to Maven Local, then resolves `com.shopify:checkout-kit` and `com.shopify:embedded-checkout-protocol` from there.
 
 ```bash
-dev rn ios --local
-dev rn android --local
-dev rn test android --local
+(cd platforms/react-native && pnpm sample test:ios --local)
+(cd platforms/react-native && pnpm sample android --local)
+(cd platforms/react-native && ./scripts/test_android --local)
 ```
 
 Re-run the relevant command whenever `platforms/swift/`, `platforms/android/`, or
@@ -145,8 +143,8 @@ Re-run the relevant command whenever `platforms/swift/`, `platforms/android/`, o
 
 - Never commit a `Podfile.lock` generated with `--local`. It records a local path, and
   `platforms/react-native/scripts/check_published_podfile_lock` fails CI on it. Regenerate with
-  `env -u USE_LOCAL_SDK dev rn pod-install`.
-- Never hardcode `USE_LOCAL_SDK=1` into a script, `dev.yml`, or a workflow. It has to stay an
+  `(cd platforms/react-native && env -u USE_LOCAL_SDK pnpm sample test:ios)`.
+- Never hardcode `USE_LOCAL_SDK=1` into a script, development configuration, or a workflow. It has to stay an
   explicit choice made on the command line, or local runs stop matching CI and can resolve a
   stale artifact from `~/.m2`. `platforms/react-native/scripts/check_no_local_sdk_default` fails
   CI on it.

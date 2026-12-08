@@ -5,16 +5,16 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 args=()
-pod_install_args=()
 for arg in "$@"; do
   if [ "$arg" = "--local" ]; then
     export USE_LOCAL_SDK=1
-    pod_install_args+=("--local")
   else
     args+=("$arg")
   fi
 done
 
-(cd "$SCRIPT_DIR/../.." && pnpm run pod-install -- "${pod_install_args[@]}")
+(cd "$SCRIPT_DIR/.." && pnpm spm)
 
-exec react-native run-ios "${args[@]}"
+exec react-native run-ios \
+  --extra-params "-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile" \
+  "${args[@]}"

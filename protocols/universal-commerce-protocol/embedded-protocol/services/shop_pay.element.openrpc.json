@@ -1,0 +1,306 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Shop Pay — Element",
+    "description": "Methods Shop Pay receives from the host. `ep.update_request` applies only when Shop Pay completes the checkout, `ep.update` only when the host does.",
+    "version": "2026-08-25"
+  },
+  "x-ucp-openrpc-params": {
+    "oneOf": [
+      {
+        "$ref": "#/components/schemas/params_finalizer"
+      },
+      {
+        "$ref": "#/components/schemas/params_non_finalizer"
+      }
+    ]
+  },
+  "methods": [
+    {
+      "name": "ep.start_request",
+      "description": "Host requests Shop Pay to start with the checkout. A checkout can be create-shaped (`cart_id`, no `id`): Shop Pay creates it and answers with the full checkout.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Current checkout state, or a create-shaped checkout (`cart_id`, no `id`) for Shop Pay to create; absent for a bare start.",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+              },
+              {
+                "$ref": "#/components/schemas/checkout_create"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "description": "Start success or error. The element is now interactive; show it if it is not already.",
+        "name": "ep.start_result",
+        "schema": {
+          "oneOf": [
+            {
+              "description": "Checkout state after start.",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/success"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "checkout": {
+                      "description": "Checkout as Shop Pay took it, with its `id` when Shop Pay created it; absent for a bare start.",
+                      "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ep.update_request",
+      "description": "Non-finalizer requests finalizer to apply a change to the checkout. A checkout can be create-shaped (`cart_id`, no `id`): Shop Pay creates it and answers with the full checkout.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Checkout with the proposed change, or a create-shaped checkout (`cart_id`, no `id`) that adds a checkout.",
+          "required": true,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+              },
+              {
+                "$ref": "#/components/schemas/checkout_create"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "ep.update_result",
+        "schema": {
+          "oneOf": [
+            {
+              "description": "Checkout state after the update.",
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/success"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "checkout": {
+                      "description": "Checkout update with the change applied, or the checkout Shop Pay created, with its `id`.",
+                      "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+                    }
+                  },
+                  "required": [
+                    "checkout"
+                  ]
+                }
+              ]
+            },
+            {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/error_response.json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ep.update",
+      "description": "Finalizer notifies non-finalizer that the checkout has changed.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "checkout",
+          "description": "Current checkout state.",
+          "required": true,
+          "schema": {
+            "$ref": "https://ucp.dev/2026-08-25/schemas/shopping/checkout.json"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ep.window.dismiss",
+      "description": "Host notifies element that it closed a window.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "id",
+          "description": "ID of the window.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "messages",
+          "description": "Messages explaining the dismissal.",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/message.json"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "components": {
+    "schemas": {
+      "success": {
+        "description": "Success response, with optional messages.",
+        "type": "object",
+        "required": [
+          "ucp"
+        ],
+        "properties": {
+          "ucp": {
+            "description": "UCP metadata, without services, capabilities, or payment handlers.",
+            "allOf": [
+              {
+                "$ref": "https://ucp.dev/2026-08-25/schemas/ucp.json#/$defs/success"
+              },
+              {
+                "properties": {
+                  "services": false,
+                  "capabilities": false,
+                  "payment_handlers": false
+                }
+              }
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "https://ucp.dev/2026-08-25/schemas/common/types/message.json"
+            }
+          }
+        }
+      },
+      "params_finalizer": {
+        "description": "Launch parameters when Shop Pay completes the checkout.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/embedded_params"
+          },
+          {
+            "type": "object",
+            "required": [
+              "ep_finalizer",
+              "ep_auth"
+            ],
+            "properties": {
+              "ep_finalizer": {
+                "description": "Shop Pay completes the checkout.",
+                "const": true
+              },
+              "ep_capabilities": false
+            }
+          }
+        ]
+      },
+      "params_non_finalizer": {
+        "description": "Launch parameters when the host completes the checkout.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/embedded_params"
+          },
+          {
+            "type": "object",
+            "required": [
+              "ep_finalizer",
+              "ep_auth",
+              "ep_capabilities"
+            ],
+            "properties": {
+              "ep_finalizer": {
+                "description": "The host completes the checkout.",
+                "const": false
+              },
+              "ep_capabilities": {
+                "description": "Always includes `payment_instrument`; may add `shipping_address` and `fulfillment`.",
+                "items": {
+                  "enum": [
+                    "payment_instrument",
+                    "shipping_address",
+                    "fulfillment"
+                  ]
+                },
+                "contains": {
+                  "const": "payment_instrument"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "embedded_params": {
+        "title": "Embedded Protocol — Element Parameters",
+        "description": "All EP parameters are passed via URL query string, not HTTP headers, to ensure maximum compatibility across different embedding environments. Parameters use the `ep_` prefix to avoid namespace pollution and clearly distinguish EP parameters from element-specific query parameters.",
+        "required": [
+          "ep_version"
+        ],
+        "properties": {
+          "ep_version": {
+            "description": "The Embedded Protocol version for this session (format: `YYYY-MM-DD`).",
+            "$ref": "https://ucp.dev/2026-08-25/schemas/ucp.json#/$defs/version"
+          },
+          "ep_finalizer": {
+            "description": "Whether the element completes the resource (`true`) or the host does (`false`).",
+            "type": "boolean"
+          },
+          "ep_capabilities": {
+            "description": "What the host grants the element when the host completes. An array-valued launch parameter repeats its key once per item (`ep_capabilities=payment_instrument&ep_capabilities=shipping_address`).",
+            "$ref": "#/components/schemas/capabilities"
+          },
+          "ep_auth": {
+            "description": "Authentication token in element-defined format.",
+            "type": "string"
+          }
+        }
+      },
+      "capabilities": {
+        "description": "Set of capability names.",
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z_]+(?:\\.[a-z_]+)*$"
+        }
+      },
+      "checkout_create": {
+        "description": "A checkout for Shop Pay to create at the merchant from a Shopify cart, attributed to the host's app: `cart_id` and no `id`. Shop Pay answers with the full checkout and its `id`, which the host uses from then on. Sending the same `cart_id` again before the answer refers to the same checkout.",
+        "type": "object",
+        "required": [
+          "cart_id"
+        ],
+        "properties": {
+          "cart_id": {
+            "description": "The Cart MCP id that `create_cart` returned, key included (`gid://shopify/Cart/…?key=…`), passed as is.",
+            "type": "string"
+          }
+        },
+        "not": {
+          "required": [
+            "id"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -857,13 +857,14 @@ extension CheckoutWebView: WKScriptMessageHandler {
             // `ec.error` denotes a terminal session error. Message severity selects the public
             // lifecycle code, but does not keep the embedded session alive.
             let failure: CheckoutError
+            let telemetryReason: TelemetryErrorReason
             if !malformedEnvelope,
                let notification = try? JSONDecoder().decode(
                    TerminalErrorNotification.self,
                    from: Data(body.utf8)
                )
             {
-                failure = CheckoutError.terminalProtocol(error: notification.params.error)
+                (failure, telemetryReason) = CheckoutError.terminalProtocol(error: notification.params.error)
             } else {
                 if !malformedEnvelope {
                     // Valid envelope with undecodable params; the envelope case
@@ -873,6 +874,7 @@ extension CheckoutWebView: WKScriptMessageHandler {
                     )
                 }
                 failure = CheckoutError.sdk(message: "Embedded checkout sent an invalid terminal error.")
+                telemetryReason = .unknown
             }
 
             let wasBackgroundedPreload = isPreloadBackgrounded
@@ -888,6 +890,7 @@ extension CheckoutWebView: WKScriptMessageHandler {
                     category: .protocol,
                     stage: .message,
                     code: .terminalError,
+                    reason: telemetryReason,
                     retryable: false,
                     isRetry: navigationRetryReason != nil
                 )

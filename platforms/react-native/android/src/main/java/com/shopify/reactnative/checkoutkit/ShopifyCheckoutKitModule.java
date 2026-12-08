@@ -162,7 +162,8 @@ public class ShopifyCheckoutKitModule extends NativeShopifyCheckoutKitSpec {
 
   @ReactMethod
   public void clearPreload() {
-    releaseCheckoutPreload();
+    // The cache releases its observer after invalidation is delivered. If checkout is
+    // presented, that event is deferred until dismissal.
     ShopifyCheckout.clearPreload();
   }
 

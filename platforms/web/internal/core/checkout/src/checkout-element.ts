@@ -25,32 +25,31 @@ const SHOP_APP_ORIGIN_PATTERNS = [
 ];
 const WILDCARD_ORIGIN_PATTERN = /^(https?):\/\/\*\.([^/:]+)(?::(\d+))?\/?$/i;
 
-// Both slots keep independent fallback content so merchants can replace either state.
+// Both slots keep independent fallback content so merchants can replace either state. The markup
+// ships as it's written, so it's left unindented and unformatted.
 function overlaySlot(blocked: boolean) {
   const name = blocked ? "overlay-blocked" : "overlay";
   const actionId = blocked ? "overlay-retry-button" : "overlay-link";
+  const message = blocked
+    ? "Your browser blocked the checkout window from opening."
+    : "Continue your purchase in the";
+  // oxfmt-ignore
   return html`<slot name="${safe(name)}">
-    <div class="overlay-content-wrapper">
-      <div class="overlay-content">
-        ${safe(
-          blocked
-            ? "Your browser blocked the checkout window from opening."
-            : "Continue your purchase in the",
-        )}<br />
-        <button class="overlay-focus-button" id="${safe(actionId)}" type="button">
-          ${safe(blocked ? "Open checkout" : "checkout window")}
-        </button>
-      </div>
-      <button class="overlay-close-button" id="${safe(`${name}-close-button`)}">
-        Close
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-          <path
-            d="M15.1 2.3L13.7.9 8 6.6 2.3.9.9 2.3 6.6 8 .9 13.7l1.4 1.4L8 9.4l5.7 5.7 1.4-1.4L9.4 8"
-          />
-        </svg>
-      </button>
-    </div>
-  </slot>`;
+<div class="overlay-content-wrapper">
+<div class="overlay-content">
+${safe(message)}<br />
+<button class="overlay-focus-button" id="${safe(actionId)}" type="button">
+${safe(blocked ? "Open checkout" : "checkout window")}
+</button>
+</div>
+<button class="overlay-close-button" id="${safe(`${name}-close-button`)}">
+Close
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+<path d="M15.1 2.3L13.7.9 8 6.6 2.3.9.9 2.3 6.6 8 .9 13.7l1.4 1.4L8 9.4l5.7 5.7 1.4-1.4L9.4 8" />
+</svg>
+</button>
+</div>
+</slot>`;
 }
 
 const CHECKOUT_APPEARANCES = new Map<string, { colorScheme: string; branding: string }>([
@@ -60,30 +59,56 @@ const CHECKOUT_APPEARANCES = new Map<string, { colorScheme: string; branding: st
   ["storefront", { colorScheme: "web_default", branding: "shop" }],
 ]);
 
-// Built on first use rather than on import: server rendering has no document.
+// Built on first use rather than on import: server rendering has no document. Left unindented and
+// unformatted, like the overlay's slots.
 let shadowTemplate: HTMLTemplateElement | undefined;
 const checkoutShadowTemplate = () =>
-  (shadowTemplate ??= createTemplate(html`
-    <div id="shopify-element-wrapper">
-      <style>
-        ${safe(stylesText)}
-      </style>
-      <div class="Shopify-target">
-        <dialog class="overlay" id="overlay">
-          <div class="overlay-background" part="overlay" id="overlay-background">
-            ${overlaySlot(false)}${overlaySlot(true)}
-          </div>
-        </dialog>
-      </div>
-    </div>
-  `));
+  // oxfmt-ignore
+  (shadowTemplate ??= createTemplate(html`<div id="shopify-element-wrapper">
+<style>${safe(stylesText)}</style>
+<div class="Shopify-target">
+<dialog class="overlay" id="overlay">
+<div class="overlay-background" part="overlay" id="overlay-background">
+${overlaySlot(false)}${overlaySlot(true)}
+</div>
+</dialog>
+</div>
+</div>`));
+
+// Each element's overlay covers the page for its checkout of the moment, while the page shows it.
+// Its checkout changes in steps, as when an element closes one and opens the next, and the overlay
+// and any windows that closed checkouts leave settle as the outermost step ends. So the overlay
+// stays up from one checkout to the next, a window both use stays open, and the page's listeners
+// that run in a step are part of it. Its controls act on the checkout it covers when they're used.
+interface Overlay {
+  readonly dialog: HTMLDialogElement;
+  /** True while the page hides the element or its overlay, and so opts out of it. */
+  readonly hidden: () => boolean;
+  checkout?: ShownCheckout;
+  /** Up for its checkout when it last settled, rather than down for one the page hides. */
+  covered?: boolean;
+  steps: number;
+  readonly windows: (WindowProxy | null)[];
+}
+
+const overlays = new WeakMap<HTMLElement, Overlay>();
 
 export interface CheckoutPresentation {
   readonly checkoutWindow: WindowProxy | null;
   /** True only while this particular presentation is still open. */
   isActive(): boolean;
+  /** Covers the page with the element's overlay, and closes the checkout it covered before. */
+  show(): void;
+  /** Closes it, without telling the element when it's closed for a retry. */
   close(reason?: "retry"): void;
   focus(): void;
+}
+
+interface ShownCheckout extends CheckoutPresentation {
+  readonly blocked: boolean;
+  readonly retry?: () => void;
+  /** Closes it, with the error that kept the overlay from showing it if there was one. */
+  close(reason?: unknown): void;
 }
 
 interface OpenCheckoutPresentationOptions {
@@ -91,7 +116,15 @@ interface OpenCheckoutPresentationOptions {
   readonly src: string;
   readonly target: CheckoutTarget | string;
   readonly onUnsafeTarget: (target: string) => void;
-  readonly onClose: () => void;
+  /** Called with the error when the overlay couldn't show it. */
+  readonly onClose: (error?: unknown) => void;
+  readonly onRetry?: () => void;
+}
+
+interface PresentCheckoutWindowOptions {
+  readonly element: HTMLElement;
+  readonly checkoutWindow: WindowProxy | null;
+  readonly onClose: (error?: unknown) => void;
   readonly onRetry?: () => void;
 }
 
@@ -170,98 +203,183 @@ export function openCheckoutPresentation({
   onClose,
   onRetry,
 }: OpenCheckoutPresentationOptions): CheckoutPresentation {
-  let checkoutWindow: WindowProxy | null;
+  const unsafe = target === "_self" || target === "_parent" || target === "_top";
+  if (unsafe) onUnsafeTarget(target);
+  // A popup opens a window of its own. Any other target, such as `auto`, opens the one it names.
+  const checkoutWindow =
+    target === "popup"
+      ? window.open(src, "", getPopupFeatures(element))
+      : window.open(src, unsafe ? "auto" : target);
 
-  switch (target) {
-    case "popup":
-      checkoutWindow = window.open(src, "", getPopupFeatures(element));
-      break;
-    case "auto":
-    case "_blank":
-    default:
-      if (target === "_self" || target === "_parent" || target === "_top") {
-        onUnsafeTarget(target);
-        checkoutWindow = window.open(src, "auto");
-      } else {
-        checkoutWindow = window.open(src, target);
-      }
-      break;
-  }
+  return presentCheckoutWindow({ element, checkoutWindow, onClose, onRetry });
+}
 
+/**
+ * A checkout in `checkoutWindow`, opened elsewhere, to show with the element's overlay. A null
+ * window shows the blocked overlay when `onRetry` is set. Closing it closes the window.
+ */
+export function presentCheckoutWindow({
+  element,
+  checkoutWindow,
+  onClose,
+  onRetry,
+}: PresentCheckoutWindowOptions): CheckoutPresentation {
   const abortController = new AbortController();
-  const dialog = element.shadowRoot?.querySelector<HTMLDialogElement>("#overlay");
-  const dialogBackground = element.shadowRoot?.querySelector<HTMLDivElement>("#overlay-background");
-  const blocked = checkoutWindow === null && onRetry !== undefined;
-  const slot = dialog?.querySelector(`slot[name="${blocked ? "overlay-blocked" : "overlay"}"]`);
-  const dialogCloseButton = slot?.querySelector<HTMLButtonElement>(".overlay-close-button");
-  const dialogButton = slot?.querySelector<HTMLButtonElement>(".overlay-focus-button");
-
-  if (dialog && dialogBackground) {
-    const isElementHidden = window.getComputedStyle(element).getPropertyValue("display") === "none";
-    const isOverlayHidden =
-      window.getComputedStyle(dialogBackground).getPropertyValue("display") === "none";
-
-    if (!isElementHidden && !isOverlayHidden) {
-      if (blocked) dialog.dataset.state = "blocked";
-      else delete dialog.dataset.state;
-      try {
-        dialog.showModal();
-      } catch (error) {
-        // A failed overlay must not leave a window the element cannot close.
-        checkoutWindow?.close();
-        delete dialog.dataset.state;
-        throw error;
-      }
-
-      dialogCloseButton?.addEventListener("click", () => dialog.close(), {
-        signal: abortController.signal,
+  const { signal } = abortController;
+  const overlay = overlayOf(element);
+  const presentation: ShownCheckout = {
+    checkoutWindow,
+    blocked: checkoutWindow === null && onRetry !== undefined,
+    retry: onRetry,
+    isActive: () => !signal.aborted,
+    focus: () => checkoutWindow?.focus(),
+    show() {
+      if (signal.aborted || !overlay) return;
+      changeCheckout(element, () => {
+        // The checkout it covered, such as another of the element's, closes as for `open()`.
+        const previous = overlay.checkout;
+        overlay.checkout = presentation;
+        if (previous !== presentation) previous?.close();
       });
-      dialog.addEventListener(
-        "close",
-        () => {
-          // close events are queued; a previous presentation can close this
-          // dialog and then reopen it before its close event is dispatched.
-          if (!dialog.open) abortController.abort();
-        },
-        { signal: abortController.signal },
-      );
-      dialogButton?.addEventListener(
-        "click",
-        (event: MouseEvent) => {
-          event.preventDefault();
-          if (blocked) onRetry?.();
-          else checkoutWindow?.focus();
-        },
-        { signal: abortController.signal },
-      );
-      abortController.signal.addEventListener("abort", () => dialog.close());
-    }
-  }
-
-  abortController.signal.addEventListener("abort", () => {
-    checkoutWindow?.close();
-    if (abortController.signal.reason !== "retry") onClose();
-  });
+    },
+    close(reason) {
+      if (signal.aborted) return;
+      // The page hears once the overlay has settled, unless an outer step, as open()'s is, has yet
+      // to settle it.
+      changeCheckout(element, () => {
+        abortController.abort();
+        if (overlay?.checkout === presentation) overlay.checkout = undefined;
+        if (overlay) overlay.windows.push(checkoutWindow);
+        else checkoutWindow?.close();
+      });
+      if (reason !== "retry") onClose(reason);
+    },
+  };
 
   window.addEventListener(
     "focus",
     () => {
       const timer = setTimeout(() => {
-        if (checkoutWindow?.closed) {
-          abortController.abort();
-        }
+        if (checkoutWindow?.closed) presentation.close();
       }, 50);
-      abortController.signal.addEventListener("abort", () => clearTimeout(timer));
+      signal.addEventListener("abort", () => clearTimeout(timer));
     },
-    { signal: abortController.signal },
+    { signal },
   );
 
-  return {
-    checkoutWindow,
-    isActive: () => !abortController.signal.aborted,
-    close: (reason) => abortController.abort(reason),
-    focus: () => checkoutWindow?.focus(),
+  return presentation;
+}
+
+/** Changes the element's checkout in one step, as when it closes one and opens the next. */
+export function changeCheckout(element: HTMLElement, change: () => void): void {
+  const overlay = overlayOf(element);
+  if (!overlay) return change();
+  overlay.steps++;
+  try {
+    change();
+  } finally {
+    try {
+      if (overlay.steps === 1) settle(overlay);
+    } finally {
+      overlay.steps--;
+    }
+  }
+}
+
+// The overlay covers its checkout unless the page hides it. Opening or closing it runs the page's
+// listeners, which may change the checkout or hide it, so it settles again until they leave both as
+// they were. A page that never does gets it down on the tenth round, rather than an overlay up with
+// nothing to close. Then the windows closed checkouts left close, unless its checkout uses one.
+function settle(overlay: Overlay): void {
+  const { dialog, windows } = overlay;
+  const covers = () => !!overlay.checkout && !overlay.hidden();
+  let checkout;
+  let covered;
+  let rounds = 0;
+  do {
+    checkout = overlay.checkout;
+    covered = rounds < 9 && covers();
+    overlay.covered = covered;
+    dialog.dataset.state = checkout?.blocked ? "blocked" : "";
+    try {
+      if (!covered) dialog.close();
+      else if (!dialog.open) dialog.showModal();
+    } catch (error) {
+      checkout?.close(error);
+    }
+  } while ((overlay.checkout !== checkout || covers() !== covered) && ++rounds < 10);
+  for (const each of windows.splice(0)) {
+    if (each !== overlay.checkout?.checkoutWindow) each?.close();
+  }
+}
+
+// The overlay's listeners, added once, act on its checkout of the moment.
+function overlayOf(element: HTMLElement): Overlay | undefined {
+  const existing = overlays.get(element);
+  if (existing) return existing;
+  const dialog = element.shadowRoot?.querySelector<HTMLDialogElement>("#overlay");
+  const background = element.shadowRoot?.querySelector<HTMLElement>("#overlay-background");
+  if (!dialog || !background) return;
+  const shown: Overlay = {
+    dialog,
+    hidden: () =>
+      [element, background].some((each) => window.getComputedStyle(each).display === "none"),
+    steps: 0,
+    windows: [],
   };
+  overlays.set(element, shown);
+  // A checkout the page hides has opted out of the overlay, and of its controls.
+  const covered = () => (shown.covered ? shown.checkout : undefined);
+  // Close events are queued, so the overlay may be up again for another checkout by then.
+  dialog.addEventListener("close", () => {
+    if (!dialog.open) covered()?.close();
+  });
+  for (const button of dialog.querySelectorAll(".overlay-close-button")) {
+    button.addEventListener("click", () => covered()?.close());
+  }
+  for (const button of dialog.querySelectorAll(".overlay-focus-button")) {
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      const checkout = covered();
+      if (checkout?.blocked) checkout.retry?.();
+      else checkout?.focus();
+    });
+  }
+  // A click on the overlay brings the open window back to the front. A blocked overlay has no
+  // window to bring back. A drag's click goes to where it started and ended in common, so a press
+  // on slotted content or a button that ends on the scrim, as when selecting text, isn't the
+  // overlay's. The press is noted on its way down, before content can stop it.
+  let pressedElsewhere = false;
+  dialog.addEventListener(
+    "pointerdown",
+    (event) => {
+      pressedElsewhere = !isOnOverlay(event, dialog);
+    },
+    { capture: true },
+  );
+  dialog.addEventListener("click", (event) => {
+    const pressedOverlay = !pressedElsewhere;
+    pressedElsewhere = false;
+    const checkoutWindow = covered()?.checkoutWindow;
+    if (pressedOverlay && checkoutWindow && !checkoutWindow.closed && isOnOverlay(event, dialog)) {
+      checkoutWindow.focus();
+    }
+  });
+  return shown;
+}
+
+// An event on the scrim or its built-in text. The built-in buttons act for themselves, and so does
+// whatever the page slots in, which may be selected, edited or have controls of its own.
+function isOnOverlay(event: Event, dialog: HTMLDialogElement): boolean {
+  const root = dialog.getRootNode();
+  for (const target of event.composedPath()) {
+    if (target === dialog) return true;
+    // What comes before the dialog is in it, so is a node, but not necessarily one of this
+    // window's: the page may slot nodes made in another.
+    const node = target as Node;
+    if (node.getRootNode() !== root || node instanceof HTMLButtonElement) return false;
+  }
+  return false;
 }
 
 export function updateCheckoutTargetClass(
@@ -382,37 +500,36 @@ export function handleWindowOpenRequest(
 }
 
 function getPopupFeatures(element: HTMLElement): string {
-  const computedStyle = window.getComputedStyle(element);
-  const widthFromCustomProperty = computedStyle.getPropertyValue("--shopify-checkout-dialog-width");
-  const desiredWidth = widthFromCustomProperty
-    ? Number.parseInt(widthFromCustomProperty, 10)
-    : DEFAULT_POPUP_WIDTH;
-  const screenLeft = window.screenLeft ?? window.screenX;
-  const windowWidth = window.outerWidth ?? document.documentElement.clientWidth ?? screen.width;
-  const width = Math.min(desiredWidth, Math.floor(windowWidth * 0.9));
-
-  const heightFromCustomProperty = computedStyle.getPropertyValue(
-    "--shopify-checkout-dialog-height",
-  );
-  const desiredHeight = heightFromCustomProperty
-    ? Number.parseInt(heightFromCustomProperty, 10)
-    : DEFAULT_POPUP_HEIGHT;
-  const screenTop = window.screenTop ?? window.screenY;
-  const windowHeight = window.outerHeight ?? document.documentElement.clientHeight ?? screen.height;
-  const height = Math.min(desiredHeight, Math.floor(windowHeight * 0.9));
-  const left = Math.floor((windowWidth - width) / 2) + screenLeft;
-  const top = Math.floor((windowHeight - height) / 2) + screenTop;
-
-  return [
-    `width=${width}`,
-    `height=${height}`,
-    `left=${left}`,
-    `top=${top}`,
-    "scrollbars=yes",
-    "status=no",
-    "toolbar=no",
-    "resizable=yes",
-  ].join(",");
+  const style = window.getComputedStyle(element);
+  // Each side is the page's length for it, or the default, within 90% of the browser window, and
+  // the popup is centred along it.
+  const side = (
+    length: "width" | "height",
+    start: "left" | "top",
+    fallback: number,
+    windowLength: number,
+    screenOffset: number,
+  ) => {
+    const custom = style.getPropertyValue(`--shopify-checkout-dialog-${length}`);
+    const size = Math.min(
+      custom ? Number.parseInt(custom, 10) : fallback,
+      Math.floor(windowLength * 0.9),
+    );
+    return `${length}=${size},${start}=${Math.floor((windowLength - size) / 2) + screenOffset}`;
+  };
+  return `${side(
+    "width",
+    "left",
+    DEFAULT_POPUP_WIDTH,
+    window.outerWidth,
+    window.screenLeft,
+  )},${side(
+    "height",
+    "top",
+    DEFAULT_POPUP_HEIGHT,
+    window.outerHeight,
+    window.screenTop,
+  )},scrollbars=yes,status=no,toolbar=no,resizable=yes`;
 }
 
 function isValidOriginPattern(pattern: string): boolean {

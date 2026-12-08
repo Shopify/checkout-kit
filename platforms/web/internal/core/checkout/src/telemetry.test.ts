@@ -1,6 +1,23 @@
 import type { CheckoutKitTelemetry } from "@shopify/checkout-kit-telemetry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { version } from "../../../../package.json";
+
+type OtlpAttributes = { key: string; value: { stringValue?: string } }[];
+
+interface OtlpRequest {
+  resourceMetrics: {
+    resource: { attributes: OtlpAttributes };
+    scopeMetrics: {
+      metrics: { sum?: { dataPoints: { attributes: OtlpAttributes }[] } }[];
+    }[];
+  }[];
+}
+
+function attributeValues(attributes: OtlpAttributes): Record<string, string | undefined> {
+  return Object.fromEntries(attributes.map(({ key, value }) => [key, value.stringValue]));
+}
+
 describe("checkout telemetry factory", () => {
   const clients: CheckoutKitTelemetry[] = [];
   const log = vi.fn();
@@ -83,6 +100,46 @@ describe("checkout telemetry factory", () => {
     );
     expect(log).not.toHaveBeenCalled();
   });
+
+  // Each component's own call, so the request is what each one sends.
+  it.each([
+    ["<shopify-checkout>", [], undefined, "checkout_kit"],
+    ["<shopify-universal-checkout>", ["ec.update"], "universal_checkout", "universal_checkout"],
+    ["<shop-pay>", ["ec.update"], "shop_pay", "shop_pay"],
+  ] as const)(
+    "exports %s's product and the Web SDK's version to the shared endpoint",
+    async (_, protocolMethods, product, expected) => {
+      vi.stubEnv("VITE_CK_TELEMETRY", "production");
+      const { createTelemetry } = await import("./telemetry");
+      const client = createTelemetry(protocolMethods, product);
+      clients.push(client);
+      client.recordNavigationRetry({ reason: "timeout", result: "started" });
+
+      await client.flush();
+
+      const [url, init] = vi.mocked(fetch).mock.calls[0] ?? [];
+      expect(url).toBe("https://otlp-http-production.shopifysvc.com/v1/metrics");
+      const request = JSON.parse(String(init?.body)) as OtlpRequest;
+      expect(
+        request.resourceMetrics.map(({ resource }) => attributeValues(resource.attributes)),
+      ).toEqual([
+        {
+          build_type: "development",
+          "service.name": "checkout-kit",
+          "service.version": version,
+          "telemetry.sdk.language": "webjs",
+          "telemetry.sdk.name": "checkout-kit-telemetry",
+          "telemetry.sdk.version": version,
+        },
+      ]);
+      const products = request.resourceMetrics
+        .flatMap(({ scopeMetrics }) => scopeMetrics)
+        .flatMap(({ metrics }) => metrics)
+        .flatMap((metric) => metric.sum?.dataPoints ?? [])
+        .map(({ attributes }) => attributeValues(attributes).product);
+      expect(products).toEqual([expected]);
+    },
+  );
 
   it("exports locally on its timer and preserves protocol label filtering", async () => {
     vi.useFakeTimers();

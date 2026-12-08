@@ -1,0 +1,4 @@
+platform :ios, '16.6'
+
+target 'CheckoutKitSwiftPMConsumer' do
+end

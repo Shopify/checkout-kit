@@ -1,0 +1,34 @@
+name: Embedded Protocol
+
+permissions: {}
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: protocols/universal-commerce-protocol/embedded-protocol
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js, pnpm, and install dependencies
+        uses: ./.github/actions/setup
+        with:
+          node-version-file: protocols/universal-commerce-protocol/embedded-protocol/package.json
+          cache-dependency-path: protocols/universal-commerce-protocol/embedded-protocol/pnpm-lock.yaml
+          package-json-file: protocols/universal-commerce-protocol/embedded-protocol/package.json
+          working-directory: protocols/universal-commerce-protocol/embedded-protocol
+
+      - name: Lint (typecheck + eslint)
+        run: pnpm lint
+
+      - name: Test with coverage
+        run: pnpm test --coverage

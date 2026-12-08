@@ -7,6 +7,7 @@ export type {
   CheckoutKitTelemetry,
   TelemetryPlatform,
   TelemetryProduct,
+  TelemetryErrorReason,
   TelemetryProtocolMethod,
 } from './types';
 export {toProtocolMethod} from './protocol-method';

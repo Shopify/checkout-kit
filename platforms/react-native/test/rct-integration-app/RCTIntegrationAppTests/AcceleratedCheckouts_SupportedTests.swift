@@ -30,8 +30,7 @@ class AcceleratedCheckouts_SupportedTests: XCTestCase {
     }
 
     private func resetSharedConfigurations() {
-        AcceleratedCheckoutConfiguration.shared.configuration = nil
-        AcceleratedCheckoutConfiguration.shared.applePayConfiguration = nil
+        AcceleratedCheckoutConfiguration.shared.snapshot = .init()
     }
 
     private func resetCheckoutKitDefaults() {
@@ -78,8 +77,93 @@ class AcceleratedCheckouts_SupportedTests: XCTestCase {
         let notificationExpectation = expectation(forNotification: Notification.Name("AcceleratedCheckoutConfigurationUpdated"), object: nil, handler: nil)
         configureAcceleratedCheckouts(includeApplePay: true)
         wait(for: [notificationExpectation], timeout: 2)
-        XCTAssertNotNil(AcceleratedCheckoutConfiguration.shared.configuration)
-        XCTAssertNotNil(AcceleratedCheckoutConfiguration.shared.applePayConfiguration)
+        XCTAssertNotNil(AcceleratedCheckoutConfiguration.shared.snapshot.configuration)
+        XCTAssertNotNil(AcceleratedCheckoutConfiguration.shared.snapshot.applePayConfiguration)
+    }
+
+    func test_configureAcceleratedCheckoutsFromBackgroundQueueNotifiesViewsOnMainThread() {
+        let notified = expectation(description: "notifies native views on the main thread")
+        let observer = NotificationCenter.default.addObserver(
+            forName: Notification.Name("AcceleratedCheckoutConfigurationUpdated"),
+            object: nil,
+            queue: nil
+        ) { _ in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertNotNil(AcceleratedCheckoutConfiguration.shared.snapshot.configuration)
+            notified.fulfill()
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        DispatchQueue.global().async {
+            XCTAssertTrue(self.configureAcceleratedCheckouts(includeApplePay: false))
+        }
+
+        wait(for: [notified], timeout: 2)
+    }
+
+    func test_configurationSnapshotKeepsConcurrentUpdatesTogether() {
+        let notifications = expectation(description: "configuration notifications")
+        notifications.expectedFulfillmentCount = 500
+        let finished = expectation(description: "configuration writes finished")
+        let observer = NotificationCenter.default.addObserver(
+            forName: Notification.Name("AcceleratedCheckoutConfigurationUpdated"),
+            object: nil,
+            queue: nil
+        ) { _ in
+            XCTAssertTrue(Thread.isMainThread)
+            let snapshot = AcceleratedCheckoutConfiguration.shared.snapshot
+            XCTAssertEqual(snapshot.configuration?.storefrontDomain, snapshot.applePayConfiguration?.merchantIdentifier)
+            notifications.fulfill()
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        DispatchQueue.global().async {
+            DispatchQueue.concurrentPerform(iterations: 500) { iteration in
+                let value = "configuration-\(iteration)"
+                XCTAssertTrue(self.shopifyCheckoutKit.configureAcceleratedCheckouts(
+                    value,
+                    storefrontAccessToken: value,
+                    customerEmail: nil,
+                    customerPhoneNumber: nil,
+                    customerAccessToken: value,
+                    applePayMerchantIdentifier: value,
+                    applyPayContactFields: ["email"],
+                    supportedShippingCountries: ["CA"]
+                ).boolValue)
+
+                let snapshot = AcceleratedCheckoutConfiguration.shared.snapshot
+                XCTAssertNotNil(snapshot.configuration)
+                XCTAssertNotNil(snapshot.applePayConfiguration)
+                XCTAssertEqual(snapshot.configuration?.storefrontDomain, snapshot.applePayConfiguration?.merchantIdentifier)
+                XCTAssertEqual(snapshot.configuration?.storefrontDomain, snapshot.configuration?.customer?.customerAccessToken)
+                XCTAssertTrue(self.shopifyCheckoutKit.isAcceleratedCheckoutAvailable().boolValue)
+                XCTAssertTrue(self.shopifyCheckoutKit.isApplePayAvailable().boolValue)
+            }
+            finished.fulfill()
+        }
+        wait(for: [notifications, finished], timeout: 10)
+    }
+
+    func test_backgroundConfigurationIsImmediatelyAvailableBeforeNotification() {
+        let notified = expectation(forNotification: Notification.Name("AcceleratedCheckoutConfigurationUpdated"), object: nil)
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            XCTAssertTrue(self.configureAcceleratedCheckouts(includeApplePay: true))
+            XCTAssertTrue(self.shopifyCheckoutKit.isAcceleratedCheckoutAvailable().boolValue)
+            XCTAssertTrue(self.shopifyCheckoutKit.isApplePayAvailable().boolValue)
+            finished.signal()
+        }
+        XCTAssertEqual(finished.wait(timeout: .now() + 2), .success)
+        wait(for: [notified], timeout: 2)
+    }
+
+    func test_reconfigurationWithoutApplePayPreservesExistingApplePaySettings() {
+        XCTAssertTrue(configureAcceleratedCheckouts(includeApplePay: true))
+        let previous = AcceleratedCheckoutConfiguration.shared.snapshot
+        XCTAssertTrue(configureAcceleratedCheckouts(includeApplePay: false, customerAccessToken: "updated-customer"))
+        let updated = AcceleratedCheckoutConfiguration.shared.snapshot
+        XCTAssertEqual(updated.applePayConfiguration, previous.applePayConfiguration)
+        XCTAssertEqual(updated.configuration?.customer?.customerAccessToken, "updated-customer")
     }
 
     func testIsAcceleratedCheckoutAvailableBeforeAndAfterConfig() {
@@ -105,7 +189,7 @@ class AcceleratedCheckouts_SupportedTests: XCTestCase {
     func testConfigureAcceleratedCheckoutsStoresCustomerAccessToken() {
         let token = "customer-access-token-123"
         configureAcceleratedCheckouts(includeApplePay: false, customerAccessToken: token)
-        guard let config = AcceleratedCheckoutConfiguration.shared.configuration else {
+        guard let config = AcceleratedCheckoutConfiguration.shared.snapshot.configuration else {
             return XCTFail("configuration missing")
         }
         XCTAssertEqual(config.customer?.customerAccessToken, token)
@@ -113,7 +197,7 @@ class AcceleratedCheckouts_SupportedTests: XCTestCase {
 
     func testConfigureAcceleratedCheckoutsWithNilCustomerAccessToken() {
         configureAcceleratedCheckouts(includeApplePay: false, customerAccessToken: nil)
-        guard let config = AcceleratedCheckoutConfiguration.shared.configuration else {
+        guard let config = AcceleratedCheckoutConfiguration.shared.snapshot.configuration else {
             return XCTFail("configuration missing")
         }
         XCTAssertNil(config.customer?.customerAccessToken)

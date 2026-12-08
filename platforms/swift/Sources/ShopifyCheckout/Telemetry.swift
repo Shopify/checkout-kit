@@ -45,6 +45,7 @@ private struct ProductScopedRecorder: CheckoutTelemetryRecording {
                 category: metric.category,
                 stage: metric.stage,
                 code: metric.code,
+                reason: metric.reason,
                 retryable: metric.retryable,
                 isRetry: metric.isRetry,
                 product: product

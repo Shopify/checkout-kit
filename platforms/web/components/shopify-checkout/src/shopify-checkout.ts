@@ -10,7 +10,7 @@ import {
   toCheckout,
   checkoutComparisonKey,
 } from "@shopify/checkout-kit-core/checkout/models/checkout";
-import { toCheckoutError } from "@shopify/checkout-kit-core/checkout/models/error";
+import { classifyTerminalError } from "@shopify/checkout-kit-core/checkout/models/error";
 import {
   ShopifyCheckoutStartEvent,
   ShopifyCheckoutUpdateEvent,
@@ -24,6 +24,7 @@ import {
 import {
   applyCheckoutAppearance,
   attachCheckoutShadow,
+  changeCheckout,
   checkoutAllowedOrigins,
   checkoutSourceURL,
   handleWindowOpenRequest,
@@ -150,9 +151,11 @@ export class ShopifyCheckout
 
   #checkout?: Checkout;
   #error?: CheckoutError;
+  #errorIsSourceSpecific = false;
   #checkoutComparisonKey?: string;
 
   #presentation?: CheckoutPresentation;
+  #opens = 0;
   #dispatchingBlocked = false;
   // Manages the global message event listener for checkout protocol communication
   #checkoutProtocolController: { controller: AbortController } | null = null;
@@ -327,16 +330,68 @@ export class ShopifyCheckout
 
     const unsupportedCapabilities = getUnsupportedBrowserCapabilities();
     if (unsupportedCapabilities.length > 0) {
-      this.#emitLocalFailure({
-        code: "unsupported_browser",
-        message: `This browser does not support: ${unsupportedCapabilities.join(", ")}.`,
-      });
+      this.#emitLocalFailure(
+        {
+          code: "unsupported_browser",
+          message: `This browser does not support: ${unsupportedCapabilities.join(", ")}.`,
+        },
+        false,
+      );
       return;
     }
 
-    const { target } = this;
-    const src = this.#srcAsURL({ warnInvalidAppearance: true })?.href;
-
+    const isRetry = this.#presentation?.isActive() === true && !this.#presentation.checkoutWindow;
+    const navigationStartedAt = performance.now();
+    let presentation: CheckoutPresentation | undefined;
+    let src: string | undefined;
+    const opens = ++this.#opens;
+    // The checkout it replaces closes in the step that shows this one, so the overlay stays up
+    // and a window both use stays open.
+    changeCheckout(this, () => {
+      // Close any existing session before opening another one.
+      this.#presentation?.close(isRetry ? "retry" : undefined);
+      // A listener for its `close` may have called open() itself, the call that counts. Otherwise
+      // it opens what the element points to now, if it's still on the page.
+      if (this.#opens !== opens) return;
+      const { target } = this;
+      src = this.#srcAsURL({ warnInvalidAppearance: true })?.href;
+      if (!src || !this.isConnected) return;
+      this.#checkout = undefined;
+      this.#error = undefined;
+      this.#errorIsSourceSpecific = false;
+      this.#checkoutComparisonKey = undefined;
+      try {
+        presentation = openCheckoutPresentation({
+          element: this,
+          src,
+          target,
+          onRetry: () => this.open(),
+          onUnsafeTarget: (unsafeTarget) => {
+            this.#logger.warn(
+              `target="${unsafeTarget}" would navigate the current page; falling back to "auto"`,
+            );
+          },
+          onClose: (error) => {
+            // The page may have opened checkout again as the overlay came down for this one.
+            if (this.#presentation === presentation) {
+              this.#navigationStartedAt = undefined;
+              this.#recordReadyDuration("not_ready");
+              this.#presentation = undefined;
+              if (error) return this.#failToOpen();
+            }
+            /** @ignore - Events are documented by the class @event tags. */
+            if (!error) this.dispatchEvent(new ShopifyCheckoutCloseEvent());
+          },
+        });
+      } catch {
+        return;
+      }
+      this.#presentation = presentation;
+      presentation.show();
+    });
+    // The page hears what kept checkout from opening once the checkout it replaced has closed and
+    // the overlay has settled.
+    if (this.#opens !== opens) return;
     if (!src) {
       this.#logger.warn("src property is empty or invalid, cannot open checkout");
       this.#recorder?.recordError({
@@ -349,48 +404,8 @@ export class ShopifyCheckout
       this.#emitLocalFailure({ code: "sdk_error", message: "Checkout URL is invalid." });
       return;
     }
-
-    const isRetry = this.#presentation?.isActive() === true && !this.#presentation.checkoutWindow;
-    if (isRetry) this.#presentation?.close("retry");
-    // Close any existing session before opening another one.
-    this.close();
-    this.#checkout = undefined;
-    this.#error = undefined;
-    this.#checkoutComparisonKey = undefined;
-    const navigationStartedAt = performance.now();
-    let presentation: CheckoutPresentation;
-    try {
-      presentation = openCheckoutPresentation({
-        element: this,
-        src,
-        target,
-        onRetry: () => this.open(),
-        onUnsafeTarget: (unsafeTarget) => {
-          this.#logger.warn(
-            `target="${unsafeTarget}" would navigate the current page; falling back to "auto"`,
-          );
-        },
-        onClose: () => {
-          if (this.#presentation !== presentation) return;
-          this.#navigationStartedAt = undefined;
-          this.#recordReadyDuration("not_ready");
-          this.#presentation = undefined;
-          /** @ignore - Events are documented by the class @event tags. */
-          this.dispatchEvent(new ShopifyCheckoutCloseEvent());
-        },
-      });
-    } catch {
-      this.#recorder?.recordError({
-        category: "navigation",
-        stage: "presentation",
-        code: "blocked",
-        retryable: false,
-        isRetry: false,
-      });
-      this.#emitLocalFailure({ code: "sdk_error", message: "Checkout could not open." });
-      return;
-    }
-    this.#presentation = presentation;
+    if (!presentation) return this.#failToOpen();
+    if (!presentation.isActive()) return;
 
     const { checkoutWindow } = presentation;
     this.#navigationStartedAt = checkoutWindow && this.telemetry ? navigationStartedAt : undefined;
@@ -413,14 +428,6 @@ export class ShopifyCheckout
 
   close(): void {
     this.#presentation?.close();
-  }
-
-  #recordNavigationSuccess(): void {
-    this.#recordNavigationDuration("success");
-  }
-
-  #recordNavigationFailure(): void {
-    this.#recordNavigationDuration("failure");
   }
 
   #recordNavigationDuration(result: "success" | "failure"): void {
@@ -551,7 +558,7 @@ export class ShopifyCheckout
       .on(Event.start, ({ params: { checkout } }) => {
         // Web cannot reliably observe cross-origin popup page-finish, so the
         // success duration ends at `ec.start`: checkout is loaded and interactive.
-        this.#recordNavigationSuccess();
+        this.#recordNavigationDuration("success");
         const snapshot = this.#recordCheckout(checkout);
         /** @ignore - Events are documented by the class @event tags. */
         this.dispatchEvent(new ShopifyCheckoutStartEvent({ checkout: snapshot }));
@@ -562,21 +569,24 @@ export class ShopifyCheckout
         this.dispatchEvent(new ShopifyCheckoutCompleteEvent({ checkout: snapshot }));
       })
       .on(Event.error, ({ params: { error } }) => {
+        const failure = classifyTerminalError(error);
         this.#recorder?.recordError({
           category: "protocol",
           stage: "message",
           code: "terminal_error",
+          reason: failure.reason,
           retryable: false,
           isRetry: false,
         });
-        this.#error = toCheckoutError(error);
+        const failedPresentation = this.#presentation;
+        this.#recordNavigationDuration("failure");
+        this.#recordReadyDuration("not_ready");
+        this.#error = failure.error;
+        this.#errorIsSourceSpecific = true;
         /** @ignore - Events are documented by the class @event tags. */
         this.dispatchEvent(new ShopifyCheckoutErrorEvent({ error: this.#error }));
-        // `ec.error` is terminal for the embedded session. Message severity is
-        // payload detail for the checkout error, not a host-side recovery signal.
-        this.#recordNavigationFailure();
-        this.#recordReadyDuration("not_ready");
-        this.close();
+        // An error listener can synchronously open another checkout.
+        failedPresentation?.close();
       })
       .on(Event.fulfillmentChange, ({ params: { checkout } }) => {
         this.#updateCheckout(checkout);
@@ -595,9 +605,22 @@ export class ShopifyCheckout
       );
   }
 
-  #emitLocalFailure(error: CheckoutError): void {
+  // Checkout couldn't open in its window or show in the overlay, or the element left the page.
+  #failToOpen(): void {
+    this.#recorder?.recordError({
+      category: "navigation",
+      stage: "presentation",
+      code: "blocked",
+      retryable: false,
+      isRetry: false,
+    });
+    this.#emitLocalFailure({ code: "sdk_error", message: "Checkout could not open." });
+  }
+
+  #emitLocalFailure(error: CheckoutError, sourceSpecific = true): void {
     this.#checkout = undefined;
     this.#error = error;
+    this.#errorIsSourceSpecific = sourceSpecific;
     this.#checkoutComparisonKey = undefined;
     this.close();
     this.dispatchEvent(new ShopifyCheckoutErrorEvent({ error }));
@@ -685,6 +708,12 @@ export class ShopifyCheckout
 
     switch (name) {
       case "src": {
+        this.#checkout = undefined;
+        this.#checkoutComparisonKey = undefined;
+        if (this.#errorIsSourceSpecific) {
+          this.#error = undefined;
+          this.#errorIsSourceSpecific = false;
+        }
         if (this.#presentation) this.close();
         break;
       }

@@ -1,0 +1,36 @@
+{
+  "name": "@shopify/embedded-protocol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeScript bindings for the Embedded Protocol.",
+  "license": "MIT",
+  "files": [
+    "src"
+  ],
+  "sideEffects": false,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./envelope": {
+      "types": "./src/envelope.ts",
+      "import": "./src/envelope.ts",
+      "default": "./src/envelope.ts"
+    },
+    "./launch": {
+      "types": "./src/launch.ts",
+      "import": "./src/launch.ts",
+      "default": "./src/launch.ts"
+    },
+    "./peer": {
+      "types": "./src/peer.ts",
+      "import": "./src/peer.ts",
+      "default": "./src/peer.ts"
+    },
+    "./package.json": "./package.json"
+  }
+}

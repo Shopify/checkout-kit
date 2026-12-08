@@ -15,6 +15,17 @@ e2e_enable_corepack() {
   corepack enable
 }
 
+e2e_prepare_ios_keyboard() {
+  local keyboard_onboarding
+  : "${E2E_DEVICE_ID:?iOS simulator must be selected}"
+  xcrun simctl spawn "$E2E_DEVICE_ID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool YES
+  keyboard_onboarding="$(xcrun simctl spawn "$E2E_DEVICE_ID" defaults read com.apple.keyboard.preferences DidShowContinuousPathIntroduction)"
+  case "$keyboard_onboarding" in
+    1|true) ;;
+    *) echo "Unable to suppress iOS keyboard onboarding" >&2; return 1 ;;
+  esac
+}
+
 e2e_deploy_dir() {
   local dir="$BITRISE_DEPLOY_DIR/e2e"
   mkdir -p "$dir"
@@ -29,16 +40,27 @@ e2e_has_pull_request() {
 # and the iOS CI run plan — and a second copy of this derivation would let them select
 # different work from the same commit.
 #
-# PR builds: the checkout is a shallow merge commit, so the GitHub API is the
-# authoritative source for the PR's changed files. Non-PR runs select every tracked
-# file so manually starting a pipeline against a branch runs every applicable job.
+# These existing config paths select every native job without relying on a
+# possibly shallow, incomplete, or unreadable checkout's tracked-file inventory.
+e2e_all_jobs_changed_files() {
+  printf '%s\n' 'e2e/bitrise.yml' '.ci/changed-file-filters.yml'
+}
+
 e2e_changed_files_file() {
   local changed_files
-  changed_files="$(mktemp "${TMPDIR:-/tmp}/checkout-kit-changed-files.XXXXXX")"
+  changed_files="$(mktemp "${TMPDIR:-/tmp}/checkout-kit-changed-files.XXXXXX")" || return 1
   if e2e_has_pull_request; then
-    ruby e2e/scripts/github_pr_changed_files > "$changed_files"
+    if ! ruby e2e/scripts/github_pr_changed_files > "$changed_files"; then
+      echo "Unable to read changed files; selecting all native jobs." >&2
+      e2e_all_jobs_changed_files > "$changed_files"
+    fi
+  elif [[ "${BITRISE_GIT_CHANGED_FILES_COMPLETE:-}" == true && -n "${BITRISE_GIT_CHANGED_FILES:-}" ]] &&
+    [[ "$(printf '%s\n' "${BITRISE_GIT_CHANGED_FILES:-}" | wc -l)" -lt 3000 ]] &&
+    [[ "${BITRISE_GIT_CHANGED_FILES:-}" != *'"'* ]]; then
+    printf '%s\n' "${BITRISE_GIT_CHANGED_FILES:-}" > "$changed_files"
   else
-    git ls-files > "$changed_files"
+    # Only an explicitly complete list can justify skipping README-only pushes.
+    e2e_all_jobs_changed_files > "$changed_files"
   fi
   printf '%s\n' "$changed_files"
 }

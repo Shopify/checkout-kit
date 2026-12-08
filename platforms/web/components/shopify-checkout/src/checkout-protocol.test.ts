@@ -456,17 +456,19 @@ describe("<shopify-checkout>", () => {
         const listenForEvent = waitForEvent(checkout, "error", onErrorSpy);
 
         const errorParams = makeErrorParams({ severity: "recoverable" });
+        errorParams.error.messages[0]!.code = "CART_COMPLETED";
         simulateProtocolMessageEvent(checkout, "ec.error", errorParams, {
           source: mockCheckoutWindow,
         });
         await listenForEvent;
 
-        expect(checkout.error).toEqual({ code: "unknown", message: "Session failed" });
+        expect(checkout.error).toEqual({ code: "cart_completed", message: "Session failed" });
         expect(onErrorSpy).toHaveBeenCalledOnce();
         expect(telemetrySpy).toHaveBeenCalledWith({
           category: "protocol",
           stage: "message",
           code: "terminal_error",
+          reason: "cart_completed",
           retryable: false,
           isRetry: false,
         });
@@ -508,7 +510,10 @@ describe("<shopify-checkout>", () => {
         }
       });
 
-      it("ignores the old ec.error shape with ucp and messages directly in params", async () => {
+      it("records only a decode error for the old ec.error shape with ucp and messages directly in params", async () => {
+        const telemetry = mockTelemetry();
+        const decodeError = vi.spyOn(telemetry, "recordProtocolDecodeError");
+        const terminalError = vi.spyOn(telemetry, "recordError");
         const { checkout, mockCheckoutWindow } = openPopupCheckout();
         const onErrorSpy = vi.fn();
         checkout.addEventListener("error", onErrorSpy);
@@ -529,6 +534,38 @@ describe("<shopify-checkout>", () => {
 
         expect(checkout.error).toBeUndefined();
         expect(onErrorSpy).not.toHaveBeenCalled();
+        expect(decodeError).toHaveBeenCalledExactlyOnceWith({
+          method: "ec.error",
+          failureType: "params",
+        });
+        expect(terminalError).not.toHaveBeenCalled();
+      });
+
+      it("keeps a checkout reopened by an error listener ready for the next handshake", async () => {
+        const ready = vi.spyOn(mockTelemetry(), "recordReadyDuration");
+        const { checkout, mockCheckoutWindow } = openPopupCheckout();
+        const replacement = createMockWindow();
+        vi.mocked(window.open).mockReturnValue(replacement);
+        checkout.addEventListener("error", () => checkout.open(), { once: true });
+
+        simulateProtocolMessageEvent(checkout, "ec.error", makeErrorParams(), {
+          source: mockCheckoutWindow,
+        });
+        await flushProtocolDispatch();
+        simulateProtocolMessageEvent(
+          checkout,
+          "ec.ready",
+          { delegate: [] },
+          {
+            id: "replacement-ready",
+            source: replacement,
+          },
+        );
+        await flushProtocolDispatch();
+
+        expect(replacement.close).not.toHaveBeenCalled();
+        expect(replacement.postMessage).toHaveBeenCalledOnce();
+        expect(ready.mock.calls.map(([metric]) => metric.result)).toEqual(["not_ready", "ready"]);
       });
 
       it("auto-closes for mixed message severities", async () => {

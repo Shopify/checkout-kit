@@ -29,6 +29,10 @@ class E2EMatrixToBrowserStackRunPlan
 
   SUPPORTED_PLATFORMS = ["ios", "android"].freeze
 
+  # Tests with these tags need a service on the machine that runs Maestro, such as the
+  # stand-in checkout, which BrowserStack's real devices cannot reach.
+  LOCAL_ONLY_TAGS = ["stand-in"].freeze
+
   attr_reader :config_path, :changed_files
 
   def self.load(config_path, changed_files: nil)
@@ -144,7 +148,7 @@ class E2EMatrixToBrowserStackRunPlan
       "artifact_env" => application.fetch("artifact_env"),
       "execute" => workspace_path,
       "include_tags" => application_tags(application, "include"),
-      "exclude_tags" => application_tags(application, "exclude"),
+      "exclude_tags" => (application_tags(application, "exclude") + LOCAL_ONLY_TAGS).uniq,
       "ready_marker" => application.fetch("ready_marker"),
       "status_context" => "checkout-kit/e2e/#{application_id}/#{os_version_tag_id}"
     }

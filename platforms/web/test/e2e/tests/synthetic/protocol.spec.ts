@@ -1,6 +1,16 @@
 import type { Page, Request } from "@playwright/test";
 
-import { checkoutId, checkoutOrigin, expect, orderId, startedCheckout, test } from "../../support";
+import {
+  changedFulfillment,
+  checkoutId,
+  checkoutOrigin,
+  checkoutSrc,
+  expect,
+  orderId,
+  partnerOrigin,
+  startedCheckout,
+  test,
+} from "../../support";
 
 // Playwright has no frame for a navigation that starts a new window, because
 // the request is issued before the frame exists.
@@ -86,6 +96,20 @@ test.describe("embedded checkout protocol", () => {
         id: checkoutId,
         totals: [{ type: "total", amount: 2500 }],
       });
+      expect(await host.checkout()).toEqual(update?.checkout);
+    });
+
+    test("ec.fulfillment.change updates fulfillment and dispatches update", async ({ host }) => {
+      const popup = await host.startCheckout();
+      await popup.waitForReadyResponse();
+      await popup.start();
+      await host.expectEvent("start");
+
+      await popup.fulfillmentChange();
+
+      await expect.poll(() => host.eventTypes()).toEqual(["start", "update"]);
+      const update = await host.eventDetail("update");
+      expect(update?.checkout).toEqual({ ...startedCheckout, fulfillment: changedFulfillment });
       expect(await host.checkout()).toEqual(update?.checkout);
     });
 
@@ -191,6 +215,80 @@ test.describe("embedded checkout protocol", () => {
       expect(await host.eventDetail("error")).toEqual({ error });
       await expect.poll(() => popup.isClosed()).toBe(true);
       await expect(host.overlay).not.toBeVisible();
+    });
+  });
+
+  test.describe("src changes", () => {
+    test("clears checkout snapshot and source error when src changes and loads the replacement checkout", async ({
+      host,
+      page,
+    }) => {
+      await host.goto();
+      const hostOrigin = new URL(page.url()).origin;
+      const srcA = checkoutSrc({ host_origin: hostOrigin, checkout_id: "checkout_a" });
+      const srcBUrl = new URL("/checkout/checkout_b", partnerOrigin);
+      srcBUrl.search = new URLSearchParams({
+        host_origin: hostOrigin,
+        checkout_id: "checkout_b",
+      }).toString();
+      const srcB = srcBUrl.href;
+      await host.configure({ src: srcA, target: "popup" });
+
+      const popupA = await host.openPopup();
+      await popupA.waitForReadyResponse();
+      await popupA.start();
+      await expect.poll(() => host.checkout()).toEqual({ ...startedCheckout, id: "checkout_a" });
+
+      // Observe checkout inside the close event triggered by changing src.
+      await host.component.evaluate((checkout: HTMLElementTagNameMap["shopify-checkout"]) => {
+        const seen: unknown[] = [];
+        (window as unknown as { checkoutInClose?: unknown[] }).checkoutInClose = seen;
+        checkout.addEventListener(
+          "close",
+          () => {
+            seen.push(checkout.checkout);
+          },
+          { once: true },
+        );
+      });
+
+      await host.configure({ src: srcB });
+
+      await expect.poll(() => popupA.isClosed()).toBe(true);
+      await expect(host.overlay).not.toBeVisible();
+      expect(await host.checkout()).toBeUndefined();
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { checkoutInClose?: unknown[] }).checkoutInClose,
+        ),
+      ).toEqual([undefined]);
+      await expect.poll(() => host.eventTypes()).toEqual(["start", "close"]);
+
+      // Opening checkout B delivers its own snapshot from the new origin, and a terminal error clears on next src change.
+      const popupB = await host.openPopup();
+      await expect(popupB.page).toHaveURL(
+        (url) =>
+          url.origin === partnerOrigin && url.searchParams.get("checkout_id") === "checkout_b",
+      );
+      await popupB.waitForReadyResponse();
+      await popupB.start();
+      await expect.poll(() => host.checkout()).toEqual({ ...startedCheckout, id: "checkout_b" });
+
+      await popupB.error();
+      await expect
+        .poll(() => host.error())
+        .toEqual({
+          code: "invalid_cart",
+          message: "The cart is no longer valid.",
+        });
+      await expect.poll(() => popupB.isClosed()).toBe(true);
+
+      await host.configure({ src: srcA });
+      expect(await host.checkout()).toBeUndefined();
+      expect(await host.error()).toBeUndefined();
+      await expect
+        .poll(() => host.eventTypes())
+        .toEqual(["start", "close", "start", "error", "close"]);
     });
   });
 });

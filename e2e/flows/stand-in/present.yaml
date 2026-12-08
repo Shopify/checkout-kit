@@ -1,0 +1,21 @@
+appId: ${E2E_APP_ID}
+---
+# Presents the stand-in checkout through the control link. Set E2E_STAND_IN_SCENARIO to the
+# comma separated steps the page runs after the handshake, such as "ready" or "start,complete".
+# The runner serves the page and supplies E2E_STAND_IN_PORT.
+# One repeat covers a link that Android dropped because the activity was still starting.
+- retry:
+    maxRetries: 1
+    commands:
+      - openLink: "${E2E_CONTROL_LINK}/standIn?scenario=${E2E_STAND_IN_SCENARIO}&port=${E2E_STAND_IN_PORT}"
+      - waitForAnimationToEnd
+      # iOS asks the user to confirm before it hands a custom scheme to an app.
+      - runFlow:
+          when:
+            visible: "Open"
+          commands:
+            - tapOn: "Open"
+            - waitForAnimationToEnd
+      - extendedWaitUntil:
+          visible: "^Stand-in checkout$"
+          timeout: 30000

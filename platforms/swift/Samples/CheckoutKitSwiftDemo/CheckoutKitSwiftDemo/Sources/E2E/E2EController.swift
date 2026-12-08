@@ -7,6 +7,7 @@ protocol E2ECommandTarget {
     func variantId(atProductIndex index: Int) async throws -> String
     func addCartLine(variantId: String, quantity: Int) async throws
     func showCart() async
+    func presentCheckout(url: URL) async
     func report(failure message: String) async
 }
 
@@ -77,6 +78,8 @@ final class E2EController {
                 try await seedCart(command)
             case .signIn:
                 throw E2EControllerError.unimplementedCommand("signIn")
+            case let .standIn(command):
+                await target.presentCheckout(url: command.url)
             }
         } catch {
             await target.report(failure: E2EController.message(for: error))

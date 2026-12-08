@@ -56,7 +56,9 @@ internal class OtlpExporter(
                 "code" to AttributeValue.StringValue(metric.code.wireValue),
                 "retryable" to AttributeValue.BooleanValue(metric.retryable),
                 "is_retry" to AttributeValue.BooleanValue(metric.isRetry),
-            ),
+            ).apply {
+                metric.reason?.let { put("reason", AttributeValue.StringValue(it.wireValue)) }
+            },
         )
     }
 
@@ -241,7 +243,7 @@ internal class OtlpExporter(
         )
     }
 
-    private fun attributes(vararg values: Pair<String, AttributeValue>): Map<String, AttributeValue> = mapOf(
+    private fun attributes(vararg values: Pair<String, AttributeValue>): MutableMap<String, AttributeValue> = mutableMapOf(
         *values,
         "product" to AttributeValue.StringValue(configuration.product.wireValue),
         "platform" to AttributeValue.StringValue(configuration.platform.wireValue),
@@ -306,7 +308,7 @@ internal fun interface TelemetryTransport {
     fun cancel(): Unit = Unit
 }
 
-private class HttpTelemetryTransport : TelemetryTransport {
+internal class HttpTelemetryTransport : TelemetryTransport {
     private val lock = Any()
     private val activeConnections = mutableSetOf<HttpURLConnection>()
 
@@ -349,6 +351,7 @@ private object OtlpPayload {
         val resource = jsonObject(
             "attributes" to attributes(
                 mapOf(
+                    "build_type" to AttributeValue.StringValue(configuration.buildType.wireValue),
                     "service.name" to AttributeValue.StringValue("checkout-kit"),
                     "service.version" to AttributeValue.StringValue(configuration.sdkVersion),
                     "telemetry.sdk.language" to AttributeValue.StringValue(TELEMETRY_SDK_LANGUAGE),

@@ -69,6 +69,7 @@ describe('codec', () => {
   test('returns undefined for malformed messages', () => {
     expect(decodeProtocolMessage('{not json')).toBeUndefined();
     expect(decodeProtocolMessage('5')).toBeUndefined();
+    expect(decodeProtocolMessage('null')).toBeUndefined();
     expect(
       decodeProtocolMessage(JSON.stringify({jsonrpc: '2.0', id: 1})),
     ).toBeUndefined();

@@ -37,7 +37,8 @@ document.querySelector('#pay')!.addEventListener('click', () => shopPay.open());
 ```
 
 While checkout is open, the element shows an overlay over the page that can
-focus or close the checkout window. `close()` closes both.
+focus or close the checkout window. Clicking the overlay away from its buttons
+also brings the window back to the front. `close()` closes both.
 
 `universalSessionUrl` is an application-owned placeholder. The Universal session
 URL grants access to the buyer's checkout: don't log it, persist it, or include
@@ -189,8 +190,9 @@ ignored. Call `open()` again from a user action, such as a click.
 | `--shopify-checkout-dialog-height`  | CSS custom property | Popup height in pixels. Defaults to `600`, capped at 90% of the window. |
 
 A custom overlay slot replaces the built-in focus and close controls, so provide
-your own. To hide only the overlay, target its part. With `button`, hiding the
-element itself also hides Shop Pay's button:
+your own. Clicks on your slotted content are left to it; a click elsewhere on the
+scrim still brings the window back to the front. To hide only the overlay, target
+its part. With `button`, hiding the element itself also hides Shop Pay's button:
 
 ```css
 shop-pay::part(overlay) {

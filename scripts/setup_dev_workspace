@@ -5,6 +5,7 @@ set -o pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 mode="sync"
+skip_ios=0
 
 step_names=()
 step_statuses=()
@@ -17,14 +18,14 @@ gemfile_lock_aligned=1
 
 usage() {
   cat <<EOF
-Usage: scripts/setup_dev_workspace [--check]
+Usage: scripts/setup_dev_workspace [--check] [--skip-ios]
 
 Runs all repo-owned setup steps and prints a final summary. Unlike dev up's
 native provisioning tasks, this script keeps running independent setup steps
 after one fails, then exits non-zero if anything failed.
 
 This command prints paths and setup status only; it must not print configured
-storefront values.
+storefront values. Use --skip-ios on a host without the Xcode toolchain.
 EOF
 }
 
@@ -32,6 +33,9 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --check)
       mode="check"
+      ;;
+    --skip-ios)
+      skip_ios=1
       ;;
     -h | --help)
       usage
@@ -218,10 +222,14 @@ setup_react_native() {
 
   if [[ "$mode" == "check" ]]; then
     run_shell "React Native packages" 'test -d platforms/react-native/node_modules' || true
-    run_shell "React Native iOS gems" 'cd platforms/react-native/sample/ios && bundle check' || true
+    if [[ "$skip_ios" -eq 0 ]]; then
+      run_shell "React Native iOS gems" 'cd platforms/react-native/sample/ios && bundle check' || true
+    fi
   else
     run_shell "React Native packages" 'test -d platforms/react-native/node_modules || (cd platforms/react-native && pnpm install)' || true
-    run_bundle_step "React Native iOS gems" 'cd platforms/react-native/sample/ios && (bundle check || bundle install)'
+    if [[ "$skip_ios" -eq 0 ]]; then
+      run_bundle_step "React Native iOS gems" 'cd platforms/react-native/sample/ios && (bundle check || bundle install)'
+    fi
   fi
 }
 
@@ -262,7 +270,9 @@ print_summary() {
 cleanup_legacy_samples
 check_gemfile_lock_alignment
 setup_android
-setup_swift
+if [[ "$skip_ios" -eq 0 ]]; then
+  setup_swift
+fi
 setup_react_native
 setup_web
 

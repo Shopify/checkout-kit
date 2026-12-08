@@ -18,6 +18,8 @@
   "ios/AcceleratedCheckoutButtons+Extensions.swift",
   "ios/CheckoutAppearanceConfiguration.swift",
   "ios/CheckoutEventBridge.swift",
+  "ios/LockedValue.swift",
+  "ios/Package.swift",
   "ios/ShopifyCheckoutKit-Bridging-Header.h",
   "ios/ShopifyCheckoutKit.mm",
   "ios/ShopifyCheckoutKit.swift",

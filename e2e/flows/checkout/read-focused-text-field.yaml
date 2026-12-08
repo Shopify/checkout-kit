@@ -1,0 +1,19 @@
+appId: ${E2E_APP_ID}
+---
+- runFlow:
+    when:
+      platform: ios
+    commands:
+      - copyTextFrom:
+          text: "${LOCATOR}"
+          focused: true
+- runFlow:
+    when:
+      platform: android
+    commands:
+      - copyTextFrom:
+          focused: true
+          childOf:
+            containsChild:
+              text: "${LOCATOR}"
+- runScript: text-field-state.js

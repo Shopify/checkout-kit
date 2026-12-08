@@ -275,7 +275,7 @@ describe('ShopifyCheckoutProvider', () => {
         storefrontAccessToken: 'shpat_test_token',
       },
     };
-    let hookValue: {acceleratedCheckoutsAvailable: boolean} | undefined;
+    let hookValue: ReturnType<typeof useShopifyCheckout> | undefined;
     const renderProvider = () =>
       render(
         <ShopifyCheckoutProvider configuration={configWithAccelerated}>
@@ -297,6 +297,21 @@ describe('ShopifyCheckoutProvider', () => {
     it('becomes true once the initial configuration applies', async () => {
       renderProvider();
       await act(() => new Promise(resolve => setImmediate(resolve)));
+
+      expect(hookValue?.acceleratedCheckoutsAvailable).toBe(true);
+    });
+
+    it('updates readiness when the hook applies configuration', async () => {
+      render(
+        <ShopifyCheckoutProvider>
+          <HookTestComponent onHookValue={value => (hookValue = value)} />
+        </ShopifyCheckoutProvider>,
+      );
+      expect(hookValue?.acceleratedCheckoutsAvailable).toBe(false);
+
+      await act(async () => {
+        await hookValue!.setConfig(configWithAccelerated);
+      });
 
       expect(hookValue?.acceleratedCheckoutsAvailable).toBe(true);
     });

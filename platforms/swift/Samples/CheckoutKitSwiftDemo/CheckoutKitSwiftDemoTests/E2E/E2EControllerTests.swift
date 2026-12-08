@@ -85,6 +85,14 @@ class E2EControllerTests: XCTestCase {
         XCTAssertEqual(target.calls, ["report(signIn is not implemented yet)"])
     }
 
+    func testPresentsTheStandInCheckout() async {
+        let target = E2ECommandTargetSpy()
+
+        await handle("/standIn?scenario=start&port=9001", target)
+
+        XCTAssertEqual(target.calls, ["presentCheckout(https://localhost:9001/checkout?scenario=start)"])
+    }
+
     func testSerializesConcurrentHandleCallsSoTheSecondDoesNotStartUntilTheFirstFinishes() async {
         let target = E2ECommandTargetSpy()
         let controller = E2EController(target: target)
@@ -170,6 +178,10 @@ private class E2ECommandTargetSpy: E2ECommandTarget {
 
     func showCart() async {
         calls.append("showCart")
+    }
+
+    func presentCheckout(url: URL) async {
+        calls.append("presentCheckout(\(url.absoluteString))")
     }
 
     func report(failure message: String) async {

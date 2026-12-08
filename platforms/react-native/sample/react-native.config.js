@@ -10,6 +10,9 @@ const resolvePackageRoot = packageName =>
   );
 
 module.exports = {
+  project: {
+    ios: {automaticPodsInstallation: false},
+  },
   dependencies: {
     '@react-native-masked-view/masked-view': {
       root: resolvePackageRoot('@react-native-masked-view/masked-view'),
@@ -20,6 +23,9 @@ module.exports = {
     'react-native': {
       root: resolvePackageRoot('react-native'),
     },
+    'react-native-get-random-values': {
+      root: resolvePackageRoot('react-native-get-random-values'),
+    },
     'react-native-config': {
       root: resolvePackageRoot('react-native-config'),
     },
@@ -28,15 +34,6 @@ module.exports = {
     },
     'react-native-gesture-handler': {
       root: resolvePackageRoot('react-native-gesture-handler'),
-    },
-    'react-native-nitro-modules': {
-      root: resolvePackageRoot('react-native-nitro-modules'),
-    },
-    'react-native-quick-base64': {
-      root: resolvePackageRoot('react-native-quick-base64'),
-    },
-    'react-native-quick-crypto': {
-      root: resolvePackageRoot('react-native-quick-crypto'),
     },
     'react-native-safe-area-context': {
       root: resolvePackageRoot('react-native-safe-area-context'),

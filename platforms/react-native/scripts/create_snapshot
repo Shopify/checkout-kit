@@ -1,5 +1,8 @@
 #!/bin/bash
 
+set -e -o pipefail
+
 OUTPUT_FILE=${1:-package.snapshot.json}
 
-pnpm pack --dry-run --json | jq ".files | map(.path)" > $OUTPUT_FILE
+node scripts/check-swiftpm-pin.mjs
+pnpm pack --config.ignore-scripts=true --dry-run --json | jq ".files | map(.path)" > $OUTPUT_FILE

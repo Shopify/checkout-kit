@@ -1,6 +1,6 @@
 import {describe, test, expect} from 'vitest';
 
-import {Client} from '../src/client';
+import {Client, type DecodeErrorContext} from '../src/client';
 import {
   INVALID_PARAMS_CODE,
   INVALID_PARAMS_MESSAGE,
@@ -45,8 +45,9 @@ describe('Client', () => {
     expect(received[0].params.checkout.lineItems[1].parentId).toBe('line-1');
   });
 
-  test('ignores a notification with no registered handler', async () => {
-    const client = new Client();
+  test('ignores a notification with no registered handler without reporting a decode error', async () => {
+    const errors: DecodeErrorContext[] = [];
+    const client = new Client().onDecodeError(context => errors.push(context));
 
     await expect(
       client.process(
@@ -57,6 +58,7 @@ describe('Client', () => {
         }),
       ),
     ).resolves.toBeUndefined();
+    expect(errors).toHaveLength(0);
   });
 
   test('routes a request through decode, handler, and encode', async () => {

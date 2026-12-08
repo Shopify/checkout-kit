@@ -32,5 +32,5 @@
     "sample",
     "jest.setup.ts"
   ],
-  "exclude": ["**/node_modules", "**/Pods", "lib"]
+  "exclude": ["**/node_modules", "**/Pods", "**/build", "lib"]
 }

@@ -1,9 +1,10 @@
 appId: ${E2E_APP_ID}
 ---
-- tapOn:
-    text: "^Email( or mobile phone number)?$"
-- waitForAnimationToEnd
-- inputText: "${EMAIL}"
+- runFlow:
+    file: input-text.yaml
+    env:
+      LOCATOR: "^Email( or mobile phone number)?$"
+      TEXT_TO_INPUT: "${EMAIL}"
 - runFlow: dismiss-active-field.yaml
 - extendedWaitUntil:
     visible: "^${EMAIL}$"

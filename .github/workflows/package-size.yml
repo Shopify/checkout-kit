@@ -67,7 +67,7 @@ jobs:
         env:
           MEASURE_ANDROID: ${{ steps.package.outputs.android == 'true' || steps.package.outputs.protocolKotlin == 'true' || steps.package.outputs.protocolShared == 'true' || steps.infra.outputs.android == 'true' }}
           MEASURE_REACT_NATIVE: ${{ steps.package.outputs.reactNative == 'true' || steps.package.outputs.protocolTypescript == 'true' || steps.package.outputs.protocolShared == 'true' || steps.infra.outputs.reactNative == 'true' }}
-          MEASURE_WEB: ${{ steps.package.outputs.web == 'true' || steps.package.outputs.protocolTypescript == 'true' || steps.package.outputs.protocolShared == 'true' || steps.infra.outputs.web == 'true' }}
+          MEASURE_WEB: ${{ steps.package.outputs.web == 'true' || steps.package.outputs.protocolTypescript == 'true' || steps.package.outputs.protocolShared == 'true' || steps.package.outputs.embeddedProtocol == 'true' || steps.infra.outputs.web == 'true' }}
         run: |
           echo "android=$MEASURE_ANDROID" >> "$GITHUB_OUTPUT"
           echo "reactNative=$MEASURE_REACT_NATIVE" >> "$GITHUB_OUTPUT"

@@ -5,15 +5,17 @@ pages share this sample. Both present a Universal session: one checkout for each
 participating store. They differ only in their element, `<shop-pay>` or
 `<shopify-universal-checkout>`, and in how checkout opens.
 
-From the repository root, run `dev up`, then `dev web sample`, and open
+From the repository root, install with
+`pnpm --dir platforms/web install --frozen-lockfile`, then run
+`pnpm --dir platforms/web sample`, and open
 http://localhost:5173/shop-pay/ or http://localhost:5173/universal-checkout/. The
-pages build with `dev web sample build`. To use the published CDN instead of local
-source, run `dev web sample cdn`; there is no local fallback if that release does
+pages build with `pnpm --dir platforms/web sample:build`. To use the published CDN instead of local
+source, run `pnpm --dir platforms/web sample:cdn`; there is no local fallback if that release does
 not yet contain the page's element.
 
 Checkout telemetry stays in the browser console during source development and in
 sample builds. To opt in to production reporting, run
-`VITE_CK_TELEMETRY=production dev web sample`. Built packages report to production.
+`VITE_CK_TELEMETRY=production pnpm --dir platforms/web sample`. Built packages report to production.
 
 ## What the demo shows
 

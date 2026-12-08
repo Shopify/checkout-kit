@@ -73,7 +73,9 @@ class RunLocalE2ETest < Minitest::Test
   end
 
   def test_dev_commands_dispatch_to_the_central_runner
-    commands = YAML.safe_load_file(File.join(REPO_ROOT, "dev.yml")).fetch("commands")
+    path = File.join(REPO_ROOT, "dev.yml")
+    skip "Internal Dev dispatch is checked in the private repository" unless File.file?(path)
+    commands = YAML.safe_load_file(path).fetch("commands")
 
     assert_equal './e2e/scripts/run_local_e2e kotlin-android "$@"', commands.dig("android", "subcommands", "e2e", "run")
     assert_equal './e2e/scripts/run_local_e2e swift-ios "$@"', commands.dig("swift", "subcommands", "e2e", "run")
@@ -114,6 +116,53 @@ class RunLocalE2ETest < Minitest::Test
       assert status.success?, error
       assert_equal ["emulator-5556", "0", "false", ""], output.lines.map(&:chomp)
     end
+  end
+
+  def test_react_native_ios_builds_and_installs_swiftpm_without_an_opt_in_flag
+    output, error, status = Open3.capture3(
+      "bash", "-c", <<~'SH', "run-local-e2e-test", RUNNER
+        source "$1"
+        configure_target react-native-ios
+        E2E_ENV_FILE=synthetic-env
+        DEVICE_ID=synthetic-simulator
+        METRO_PORT=8081
+        pnpm() { printf 'pnpm %s\n' "$*"; }
+        xcrun() { printf 'xcrun %s\n' "$*"; }
+        build_and_install
+      SH
+    )
+
+    assert status.success?, error
+    assert_includes output, "pnpm sample build:ios --configuration Release --destination id=synthetic-simulator"
+    assert_includes output, "xcrun simctl install synthetic-simulator"
+    assert_includes output, "build/swiftpm/Build/Products/Release-iphonesimulator/CheckoutKitReactNativeDemo.app"
+    refute_includes output, "pnpm sample ios"
+  end
+
+  def test_swiftpm_is_described_as_the_react_native_ios_default
+    TARGETS.each_key do |target|
+      _output, error, status = Open3.capture3("bash", RUNNER, target, "--help")
+
+      assert status.success?, error
+      refute_includes error, "--spm"
+      if target == "react-native-ios"
+        assert_includes error, "SwiftPM"
+        assert_includes error, "Release"
+      end
+    end
+  end
+
+  def test_swiftpm_prepares_environment_without_starting_metro
+    output, error, status = Open3.capture3("bash", "-c", <<~'SH', "swiftpm-environment-test", RUNNER)
+      source "$1"
+      configure_target react-native-ios
+      metro_running() { echo unexpected-metro >&2; exit 1; }
+      prepare_e2e_env() { echo environment-prepared; }
+      prepare_react_native_environment
+    SH
+
+    assert status.success?, error
+    assert_equal "environment-prepared\n", output
   end
 
   def test_device_option_keeps_tags_and_files_as_selectors
@@ -431,6 +480,21 @@ class RunLocalE2ETest < Minitest::Test
     assert_includes output, "dev rn e2e ios --tags preload --metro-port 8082"
   end
 
+  def test_picker_reproducible_command_needs_no_swiftpm_option
+    command = <<~'SH'
+      fzf() {
+        command cat >/dev/null
+        printf 'tag\tpreload\tTAG       preload\n'
+      }
+      run_picker
+    SH
+    output, error, status = picker_script(command, target: "react-native-ios")
+
+    assert status.success?, error
+    assert_includes output, "dev rn e2e ios --tags preload"
+    refute_includes output, "--spm"
+  end
+
   def test_maestro_runs_shared_and_target_specific_test_files
     react_native_arguments = maestro_arguments("react-native")
     swift_arguments = maestro_arguments("swift")
@@ -489,6 +553,33 @@ class RunLocalE2ETest < Minitest::Test
       assert_equal ["synthetic-device", "android", "com.shopify.checkoutkit.reactnativedemo",
         "checkout-kit-sample-ready", "", "", "react-native", "tests/shared/launch-smoke.yaml"], output.lines.map(&:chomp)
     end
+  end
+
+  def test_serves_the_stand_in_checkout_only_to_runs_that_open_it
+    {
+      ["tests/shared/launch-smoke.yaml"] => false,
+      ["tests/shared/launch-smoke.yaml", "tests/shared/stand-in-handshake.yaml"] => true
+    }.each do |selected, expected|
+      _output, error, status = Open3.capture3("bash", "-c", <<~'SH', "stand-in-test", RUNNER, *selected)
+        source "$1"
+        shift
+        RESOLVED_TEST_FILES=("$@")
+        selected_tests_use_stand_in
+      SH
+
+      assert_equal expected, status.success?, "#{selected.inspect}: #{error}"
+    end
+  end
+
+  def test_does_not_serve_the_stand_in_checkout_when_its_tag_is_excluded
+    _output, error, status = Open3.capture3("bash", "-c", <<~'SH', "stand-in-excluded-test", RUNNER)
+      source "$1"
+      RESOLVED_TEST_FILES=(tests/shared/stand-in-handshake.yaml)
+      EXCLUDE_TAGS=stand-in
+      selected_tests_use_stand_in
+    SH
+
+    refute status.success?, error
   end
 
   def test_skip_build_keeps_the_interactive_picker_and_reproducible_command

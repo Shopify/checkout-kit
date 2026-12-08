@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@shopify/checkout-kit-core": "workspace:*",
-    "@shopify/embedded-checkout-protocol": "workspace:*"
+    "@shopify/checkout-kit-embedded-host": "workspace:*",
+    "@shopify/embedded-checkout-protocol": "workspace:*",
+    "@shopify/embedded-protocol": "workspace:*"
   }
 }

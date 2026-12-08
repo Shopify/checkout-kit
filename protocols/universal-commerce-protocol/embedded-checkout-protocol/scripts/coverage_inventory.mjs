@@ -137,12 +137,12 @@ export function kotlinExposedRoots(api, sources, protocolNames) {
 // Reference graphs from the protocol's own API baselines, which record every public signature:
 // properties, initializers, methods, generic constraints and conformances. Following them makes
 // the inventory include types that only appear in hand-written signatures.
-const SWIFT_PROTOCOL_TYPE = /EmbeddedCheckoutProtocol\.(?:EmbeddedCheckoutProtocol\.)?([A-Z]\w*)/g;
+const SWIFT_PROTOCOL_TYPE = /EmbeddedCheckoutProtocol\.(?:EmbeddedCheckoutProtocol\.)*([A-Z]\w*)/g;
 
 // Interfaces are compiler-formatted declarations. Ignore comments and string literals so
 // documentation, availability messages and default string values cannot introduce type edges.
 function swiftInterfaceDeclarations(interfaceText) {
-  return interfaceText.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+  return interfaceText.replace(/"(?:\\.|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").replaceAll("::", ".");
 }
 
 export function swiftBaselineGraph(baseline) {

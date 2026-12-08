@@ -257,7 +257,7 @@ struct CartLines: View {
                                     }
                                     updating = node.id
 
-                                    _Concurrency.Task {
+                                    _ = _Concurrency.Task {
                                         let cart = try await CartManager.shared.performCartLinesUpdate(id: node.id, quantity: node.quantity - 1)
                                         CartManager.shared.cart = cart
                                         updating = nil
@@ -289,7 +289,7 @@ struct CartLines: View {
 
                                         updating = node.id
 
-                                        _Concurrency.Task {
+                                        _ = _Concurrency.Task {
                                             let cart = try await CartManager.shared.performCartLinesUpdate(
                                                 id: node.id,
                                                 quantity: node.quantity + 1

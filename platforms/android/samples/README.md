@@ -3,8 +3,7 @@
 This directory contains Android sample apps for Checkout Kit.
 
 Sample app storefront configuration is generated from the repo-root `.env`.
-Run `dev up` from the repo root or any platform directory to provision the repo
-and create or sync the generated sample config files.
+Run `scripts/setup_storefront_env` from the repository root to create or sync the generated sample config files.
 
 | Sample | Purpose |
 | --- | --- |
@@ -12,14 +11,8 @@ and create or sync the generated sample config files.
 
 ## Setup
 
-From the repo root or this platform directory:
-
-```sh
-dev up
-```
-
-If you are not using `dev`, copy the repo-root `.env.example` to `.env`, fill
-in local values, then run:
+From the repository root, copy `.env.example` to `.env`, fill in your
+storefront values, then run:
 
 ```sh
 scripts/setup_storefront_env

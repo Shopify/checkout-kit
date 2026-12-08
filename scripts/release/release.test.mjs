@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
@@ -23,6 +23,51 @@ function fixture(run) {
   for (const [, file] of VERSION_FILES) write(file, readFileSync(join(REPO_ROOT, file), 'utf8'));
   try { run({root, write, read, versions}); } finally { rmSync(root, {recursive: true, force: true}); }
 }
+
+function versionCommand({root, write}, platform) {
+  for (const file of ['changeset.mjs', 'sync-versions.mjs']) {
+    write(`scripts/release/${file}`, readFileSync(join(REPO_ROOT, 'scripts/release', file), 'utf8'));
+  }
+  if (['web', 'react-native'].includes(platform)) {
+    write(`platforms/${platform}/package.json`, JSON.stringify({name: `synthetic-${platform}`, version: '1.2.3'}));
+  }
+  // Stub only Changesets itself: exercise the real wrapper and native adapter.
+  write('node_modules/.bin/changeset', `#!/usr/bin/env node
+const fs = require('node:fs');
+if (process.argv[2] !== 'version') process.exit(2);
+const file = 'package.json';
+const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+pkg.version = '98.76.54';
+fs.writeFileSync(file, JSON.stringify(pkg));
+`);
+  chmodSync(join(root, 'node_modules/.bin/changeset'), 0o755);
+  return spawnSync(process.execPath, [join(root, 'scripts/release/changeset.mjs'), platform, 'version'], {encoding: 'utf8'});
+}
+
+for (const platform of ['web', 'react-native', 'swift', 'android']) {
+  test(`${platform} version command never rewrites another platform's native declarations`, () => fixture(({root, write, read}) => {
+    // Both native manifests deliberately differ from the copied declarations.
+    // The old all-platform synchronization would silently repair unrelated files.
+    const before = new Map(VERSION_FILES.map(([, file]) => [file, read(file)]));
+    const result = versionCommand({root, write}, platform);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(read(`platforms/${platform}/package.json`)).version, '98.76.54');
+    for (const [owner, file] of VERSION_FILES) {
+      if (owner === platform) assert.match(read(file), /98\.76\.54/, file);
+      else assert.equal(read(file), before.get(file), `${platform} wrote unrelated ${file}`);
+    }
+  }));
+}
+
+test('selected native sync does not read the unrelated platform manifest', () => fixture(({root, read}) => {
+  rmSync(join(root, 'platforms/android/package.json'));
+  const android = 'platforms/android/gradle/libs.versions.toml';
+  const before = read(android);
+  syncVersions({root, platform: 'swift'});
+  assert.equal(read(android), before);
+  assert.deepEqual(syncVersions({root, platform: 'swift', check: true}), []);
+  assert.throws(() => syncVersions({root, platform: 'web'}), /Unsupported native version platform/);
+}));
 
 test('changelog entries contain only the reviewed summary', async () => {
   const line = await changelog.getReleaseLine({summary: 'Fix sheet dismissal.\n\nMigrate with `present()`.', commit: 'abc1234def'}, 'patch');

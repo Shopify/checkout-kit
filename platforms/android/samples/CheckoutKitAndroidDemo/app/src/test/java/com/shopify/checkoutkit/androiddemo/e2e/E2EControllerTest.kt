@@ -99,6 +99,15 @@ class E2EControllerTest {
     }
 
     @Test
+    fun `presents the stand-in checkout`() {
+        val target = E2ECommandTargetSpy()
+
+        handle("/standIn?scenario=start&port=9001", target)
+
+        assertThat(target.calls).containsExactly("presentCheckout(https://localhost:9001/checkout?scenario=start)")
+    }
+
+    @Test
     fun `serializes concurrent handle calls so the second does not start until the first finishes`() = runBlocking<Unit> {
         val target = E2ECommandTargetSpy()
         val firstResetStarted = CompletableDeferred<Unit>()
@@ -157,6 +166,10 @@ private class E2ECommandTargetSpy : E2ECommandTarget {
 
     override suspend fun showCart() {
         calls.add("showCart")
+    }
+
+    override suspend fun presentCheckout(url: String) {
+        calls.add("presentCheckout($url)")
     }
 
     override suspend fun report(failure: String) {

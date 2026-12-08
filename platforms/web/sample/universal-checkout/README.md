@@ -1,6 +1,6 @@
 # Universal Checkout sample
 
-A playground for the `<shopify-universal-checkout>` element. Run `dev web sample`
+A playground for the `<shopify-universal-checkout>` element. Run `pnpm --dir platforms/web sample`
 from the repository root and open http://localhost:5173/universal-checkout/.
 
 The page builds carts from one or more stores, prepares a Universal session

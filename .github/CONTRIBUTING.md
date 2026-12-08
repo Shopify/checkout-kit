@@ -43,56 +43,34 @@ When in doubt about whether we will be interested in including a new feature, pl
 8. Ensure all checks (tests, lint) are passing in GitHub.
 9. Open a pull request with a detailed description of what is changing and why.
 
-### Dev tooling
+### Local tooling
 
-Shopify employees can use the root `dev.yml` from the repo root or any platform
-directory:
+Install Node 22.14+, pnpm 10.33.1, JDK 17 and the platform-specific tools
+listed below. Run dependency installation in each workspace you change, for
+example `pnpm --dir platforms/web install --frozen-lockfile`. Native samples
+also require Android SDK tools or Xcode 26.6 and the iOS 26.5 simulator runtime.
+Shopify employees have additional internal tooling. Native interactive E2E
+selection also needs `fzf`; Swift E2E builds need `xcbeautify` on `PATH`. Swift
+sample schema downloads need Rover; use the fixed-version, checksum-verified
+recipe in the [sample's Apollo tools](../platforms/swift/Samples/CheckoutKitSwiftDemo/README.md#apollo-tools)
+for Rover and CLI provisioning before regenerating models. Do not use an
+unchecked remote installer as a shortcut.
 
-```bash
-dev up
-dev check
-```
-
-`dev up` performs full DevHub provisioning, then runs Checkout Kit's repo-owned
-setup steps. Those repo-owned steps are summarized at the end so a Swift,
-Android, React Native, or Web setup failure is visible without hiding later
-platform results. If a setup step fails, fix it and rerun `dev up`.
-
-Setup generates the Android, Swift, and React Native sample config files from
-`.env`, with matching keys in `.env.local` taking precedence.
-
-**Shopify employees.** Run `dev up` to generate `.env` and `e2e/.env` from
-`config/secrets`. Use `dev secrets edit demo` or `dev secrets edit e2e` for shared
-changes, and `.env.local` for gitignored overrides.
-
-**External contributors.** Create `.env`, add your storefront details, then run
-setup from the repository root:
+For sample storefront configuration, create `.env` and run from the repository
+root:
 
 ```bash
 cp .env.example .env
-# Edit .env with your storefront details
+# Edit .env with your storefront details; keep it untracked.
 scripts/setup_storefront_env
 ```
 
-Platform-scoped commands are available as `dev android <command>`, `dev swift <command>`, `dev react-native <command>` (or `dev rn`), and `dev web <command>` after setup. Protocol schema/model commands are available as `dev protocol <command>`. For cross-platform changes, use `dev lint`, `dev test`, `dev check`, `dev format`, and `dev build`.
-
-Use `dev <platform> lint` for read-only static checks and
-`dev <platform> format` (alias `fix`) for formatting and safe lint corrections.
-React Native formatting covers the JS/TS module, sample, and Swift bindings.
-Android and Kotlin protocol formatting explicitly opt into Detekt's
-`--auto-correct`; plain `detekt` does not change source files.
-
-`dev up` provisions the whole repository. Platform `check` commands currently
-have different scopes: Swift, Android, and React Native run static checks;
-Web also runs tests, package verification, and sample builds. Use the platform
-sections below for individual checks rather than assuming `check` runs every CI
-job.
-
-React Native uses published native SDKs by default. Use
-`dev rn ios --local` or `dev rn android --local` only to integrate unreleased
-native public API changes; see [React Native local SDK development](../platforms/react-native/CONTRIBUTING.md#local-sdk-development---local).
-The Web sample accepts a checkout URL directly and does not use the shared
-storefront credential files.
+Matching keys in `.env.local` take precedence. The Web sample accepts a checkout
+URL directly and does not use these credential files. Use the platform sections
+below for build, lint, formatting and test commands; no single command replaces
+all CI jobs. Formatting is opt-in: plain Detekt and the lint commands are
+read-only. React Native resolves published native SDKs by default; its explicit
+`--local` workflow is only for unreleased native API integration.
 
 ### Test coverage
 
@@ -109,12 +87,14 @@ Run the same coverage checks locally from the repository root:
 pnpm --dir platforms/web test
 pnpm --dir platforms/react-native test --coverage --testPathPatterns="^tests/"
 pnpm --dir protocols/universal-commerce-protocol/embedded-checkout-protocol test --coverage
+pnpm --dir protocols/universal-commerce-protocol/embedded-protocol test --coverage
 ```
 
 A failing threshold fails the test command and its CI job. Add tests for the
 uncovered behavior instead of lowering the threshold. The thresholds live in
 `platforms/web/vite.config.ts`, `platforms/react-native/jest.config.js`, and
-`protocols/universal-commerce-protocol/embedded-checkout-protocol/vitest.config.ts`. Swift and Android tests do
+`protocols/universal-commerce-protocol/embedded-checkout-protocol/vitest.config.ts`, and
+`protocols/universal-commerce-protocol/embedded-protocol/vitest.config.ts`. Swift and Android tests do
 not yet enforce coverage thresholds. The TypeScript telemetry tests run in the web test command, so the web
 thresholds cover them.
 
@@ -146,9 +126,9 @@ installable artifacts, and Tophat downloads them. Because Tophat installs onto
 the device your Mac controls, install links must be opened on that Mac —
 scanning a QR code with a phone does not work with Tophat.
 
-**First-time setup.** `dev up` installs Tophat and seeds Quick Launch entries.
+**First-time setup.** Install Tophat, then run `ruby scripts/tophat/configure_quick_launch` from the repository root.
 Installs need a Bitrise Personal Access Token to download build artifacts. The
-first time you run `dev tophat` and no token is stored, it opens the Bitrise
+first time you run `ruby scripts/tophat/dev_tophat` and no token is stored, it opens the Bitrise
 token page, prompts you to paste a token (input hidden), stores it in your
 login keychain, and saves it into Tophat for you (macOS may ask to let
 `security` update Tophat's keychain entry — choose Always Allow). If you would
@@ -158,23 +138,23 @@ Tophat -> Settings -> Extensions -> Bitrise.
 
 There are three ways to install a build:
 
-1. **Quick Launch (latest `main`)** — `dev up` seeds a `Checkout Kit` entry per
+1. **Quick Launch (latest `main`)** — `ruby scripts/tophat/configure_quick_launch` seeds a `Checkout Kit` entry per
    SDK target (React Native, Swift, Kotlin) from `scripts/tophat/targets.json`,
    each installing the latest successful `main` build. Select a device in
    Tophat's menu, then pick the entry.
 2. **Per-PR comment** — each PR gets a sticky comment with an `Install with
    Tophat` link per SDK target for that PR's branch. Open Tophat, select your
    target device, then click the link on the Mac running Tophat.
-3. **`dev tophat` command** — installs a specific PR's build directly to a
+3. **`ruby scripts/tophat/dev_tophat` command** — installs a specific PR's build directly to a
    device, targeting the device explicitly so you do not need to pre-select one
    in Tophat:
 
    ```bash
-   dev tophat                                              # pick a PR, then what to test, then a device
-   dev tophat 382                                          # PR 382
-   dev tophat 382 react-native-ios                         # skip the "what to test" prompt
-   dev tophat 382 --wait                                   # ensure the HEAD build, then install
-   dev tophat https://github.com/Shopify/checkout-kit/pull/382
+   ruby scripts/tophat/dev_tophat                                              # pick a PR, then what to test, then a device
+   ruby scripts/tophat/dev_tophat 382                                          # PR 382
+   ruby scripts/tophat/dev_tophat 382 react-native-ios                         # skip the "what to test" prompt
+   ruby scripts/tophat/dev_tophat 382 --wait                                   # ensure the HEAD build, then install
+   ruby scripts/tophat/dev_tophat https://github.com/Shopify/checkout-kit/pull/382
    ```
 
    It resolves the PR's HEAD commit, asks what to test (e.g. React Native iOS /
@@ -204,7 +184,7 @@ There are three ways to install a build:
 an `id`, `label`, and `recipes`. Each recipe has a `platform`, `destination`,
 `artifact_name`, and two Bitrise workflows: `default_branch_workflow` for Quick
 Launch on `main`, and `pull_request_workflow` for the per-PR comment table and
-`dev tophat`. Both workflows must upload `artifact_name`. The entry
+`ruby scripts/tophat/dev_tophat`. Both workflows must upload `artifact_name`. The entry
 automatically flows into all three.
 
 Sample app storefront configuration is generated from the repo-root `.env` and, when
@@ -325,9 +305,9 @@ the RN release.
 
 #### Developing changes across packages
 
-Develop the changes together on stacked branches using `dev android test --local`
-or `dev android api check --local` for Kit/ECP, and `dev rn test android --local`
-or `dev rn android --local` for RN/native changes. These explicit overrides allow
+Develop the changes together on stacked branches using `platforms/android/gradlew -p platforms/android test -PuseLocalProtocol=true`
+or `platforms/android/gradlew -p platforms/android apiCheck -PuseLocalProtocol=true` for Kit/ECP, and `(cd platforms/react-native && ./scripts/test_android --local)`
+or `(cd platforms/react-native && pnpm sample android --local)` for RN/native changes. These explicit overrides allow
 early integration before publication. On the RN development branch, set
 `checkoutKit.nativeSdkVersions.android` to the in-repo `checkoutKitAndroid` version
 so Maven Local resolves the artifact just built. Keep downstream adoption PRs open
@@ -344,14 +324,6 @@ dependency checks or change the release order.
 
 This project uses [Mint](https://github.com/yonaskolb/Mint) to manage Swift linting tools (SwiftLint and SwiftFormat) at pinned versions via `platforms/swift/Mintfile`. This ensures consistent formatting across all contributors and CI.
 
-**Shopify employees** (from the repo root):
-
-```bash
-dev up
-```
-
-**External contributors**:
-
 ```bash
 brew install mint
 cd platforms/swift && mint bootstrap
@@ -365,15 +337,15 @@ cd platforms/swift && ./Scripts/lint fix
 
 ### Public API surface
 
-The library's public API is tracked as Swift declarations under `platforms/swift/api/`, one `.swiftinterface` file per module (`EmbeddedCheckoutProtocol`, `ShopifyCheckoutKit`, `ShopifyAcceleratedCheckouts`). The unified `Breaking Changes` CI workflow runs `dev swift api check` and fails if any public interface differs from its committed baseline. Failures show a unified declaration diff with stable `approved/` and `proposed/` labels; checking never updates the baselines.
+The library's public API is tracked as Swift declarations under `platforms/swift/api/`, one `.swiftinterface` file per module (`EmbeddedCheckoutProtocol`, `ShopifyCheckoutKit`, `ShopifyAcceleratedCheckouts`). The unified `Breaking Changes` CI workflow runs `platforms/swift/Scripts/api check` and fails if any public interface differs from its committed baseline. Failures show a unified declaration diff with stable `approved/` and `proposed/` labels; checking never updates the baselines.
 
 If your change intentionally modifies the public API:
 
-1. Run `dev swift api dump` from the repo root to regenerate the baselines.
+1. Run `platforms/swift/Scripts/api dump` from the repo root to regenerate the baselines.
 2. Review the diff in `platforms/swift/api/*.swiftinterface` alongside your code changes.
 3. Commit the updated interface files in the same PR.
 
-`dev swift api diagnose [<ref>]` compares the checked-in interfaces with a Git ref (default `origin/main`) without building. It shows declaration diffs, not semantic breaking-change classifications. Refs from before the interface migration are reported as having no interface baseline.
+`platforms/swift/Scripts/api diagnose [<ref>]` compares the checked-in interfaces with a Git ref (default `origin/main`) without building. It shows declaration diffs, not semantic breaking-change classifications. Refs from before the interface migration are reported as having no interface baseline.
 
 Generate baselines on macOS with the Xcode version pinned in the Breaking Changes workflow. The snapshot build enables library evolution and fixes the target to the arm64 iOS simulator; normal SDK builds retain their existing settings. Only the public interface is recorded, excluding private and package interfaces. Compiler-version and build-flag headers are removed; attributes, conditional declarations, declaration order and `@inlinable` bodies are preserved, so compiler upgrades can still require a reviewed baseline refresh.
 
@@ -428,7 +400,8 @@ The unified `Breaking Changes` CI workflow runs the platform aggregate `./gradle
 
 If your change intentionally modifies the public API:
 
-1. Run `dev android api dump` from the repo root to regenerate both baselines. For project-scoped updates, run `./gradlew :shopify-checkout:apiDump` from `platforms/android/` or `./gradlew :embedded-checkout-protocol:apiDump` from `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/`.
+1. Run `platforms/android/gradlew -p platforms/android apiDump` from the repo root to regenerate the Kit baselines; regenerate the protocol baseline
+   separately with its Gradle command below. For project-scoped updates, run `./gradlew :shopify-checkout:apiDump` from `platforms/android/` or `./gradlew :embedded-checkout-protocol:apiDump` from `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/`.
 2. Review the relevant `.api` diff alongside your code changes.
 3. Commit the updated `.api` file in the same PR.
 
@@ -475,15 +448,13 @@ checks that the release and unit-test classpaths resolve ECP as an external modu
 at exactly the catalog-pinned dependency version. This rejects accidental project
 substitution or version changes introduced by dependency resolution. Explicit local
 mode skips this assertion; remote publication still rejects local mode.
-Changes to protocol source are tested separately with `dev protocol test kotlin`.
-Repository-wide `dev test`, `dev lint`, and `dev format` also cover Kotlin protocol
-source independently of Kit's published dependency. Use `dev protocol lint` or
-`dev protocol format` to run the protocol checks and formatting directly.
+Changes to protocol source are tested separately with `protocols/universal-commerce-protocol/embedded-checkout-protocol/scripts/test.sh kotlin`.
+Test protocol source independently of Kit's published dependency. Use `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/gradlew -p protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin :embedded-checkout-protocol:detekt` or
+`protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/gradlew -p protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin :embedded-checkout-protocol:detekt --auto-correct` to run the protocol checks and formatting directly.
 
-For joint development against unreleased protocol changes, run `dev android test --local`,
-`dev android build --local`, or `dev android start --local`. The `--local` flag works with
-Android build, test, lint, format, check, and API commands and sets the Gradle property
-`useLocalProtocol=true` for that invocation. When running Gradle directly, pass `-PuseLocalProtocol=true`.
+For joint development against unreleased protocol changes, run `platforms/android/gradlew -p platforms/android test -PuseLocalProtocol=true`,
+`platforms/android/gradlew -p platforms/android build -PuseLocalProtocol=true`, or `platforms/android/scripts/start --local`. Pass `-PuseLocalProtocol=true` to Gradle for that invocation; the sample start
+script accepts `--local`.
 Remote publication rejects local mode; React Native's explicit `--local` flow can
 still publish both artifacts to Maven Local. Kit changes that need a new protocol
 version become mergeable once that version is published and normal CI passes.
@@ -525,11 +496,11 @@ Keep an unchanged iOS dependency pinned to its existing published release.
 
 ### Public API surface
 
-The library's public API is tracked via a committed report at `platforms/react-native/api/checkout-kit-react-native.api.md`, generated by [@microsoft/api-extractor](https://api-extractor.com/) from the bob-produced `.d.ts` files. The unified `Breaking Changes` CI workflow runs `dev rn api check` on every PR that touches React Native sources and fails if the regenerated report diverges from the committed one.
+The library's public API is tracked via a committed report at `platforms/react-native/api/checkout-kit-react-native.api.md`, generated by [@microsoft/api-extractor](https://api-extractor.com/) from the bob-produced `.d.ts` files. The unified `Breaking Changes` CI workflow runs `(cd platforms/react-native && pnpm module api:check)` on every PR that touches React Native sources and fails if the regenerated report diverges from the committed one.
 
 If your change intentionally modifies the public API:
 
-1. Run `dev rn api dump` from the repo root to regenerate the report.
+1. Run `(cd platforms/react-native && pnpm module api:dump)` from the repo root to regenerate the report.
 2. Review the diff in `platforms/react-native/api/checkout-kit-react-native.api.md` alongside your code changes.
 3. Commit the updated `.api.md` file in the same PR.
 

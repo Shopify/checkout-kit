@@ -4,7 +4,7 @@ The shared Web telemetry client. It batches counters and histograms, adds the `p
 
 ## Where a build sends telemetry
 
-Release builds report to production. Every other build logs each export to the browser console and sends nothing. No label marks the kind of build: development traffic never reaches production unless a person asks for it, so a dashboard needs no filter for it.
+Published SDK builds report to production, including when an app uses them in development. The `build_type` resource attribute records the host bundler’s `NODE_ENV` as `development` (including tests) or `production`. Direct CDN scripts and unavailable or unrecognized modes report `unknown`.
 
 `createBuildTelemetry` applies the rule. A package creates its client with it, and never reads `import.meta.env.DEV` or `VITE_CK_TELEMETRY` to choose a destination itself:
 
@@ -25,7 +25,7 @@ The rule reads two values that Vite replaces when it serves or builds the source
 
 - An internal build's Vite config sets `VITE_CK_TELEMETRY` to `console` and lets no other environment value into client code. A sample build, a local build and `pnpm dev` set `production` when the person who starts them sets that, as [`sample/vite.config.ts`](../../sample/vite.config.ts) does, and as the package's [`vite.config.ts`](../../vite.config.ts) does for `pnpm dev` (`--mode watch`). A test package that others install always sets `console`. Any other value counts as not set.
 - Set the value in the build's Vite config, not in a package script: a script that runs `VITE_CK_TELEMETRY=console vite build` overwrites the opt-in of the person who runs it.
-- `VITE_CK_TELEMETRY=production` is for a run that must reach the endpoint, such as a check of an export end to end. Its exports carry the same labels and version as a release build's.
+- `VITE_CK_TELEMETRY=production` is for a run that must reach the endpoint, such as a check of an export end to end. The build type and the export destination are independent.
 - Browser tests (`test/e2e`) load the release build with `telemetry="false"` and fail on any request outside the page, so they send nothing.
 - A test store that loads a release build reports like a buyer's store. A test store that installs a test package logs.
 - `telemetry="false"` turns telemetry off in every build.
@@ -36,7 +36,7 @@ The rule reads two values that Vite replaces when it serves or builds the source
 
 The client's catalog methods, such as `recordNavigationDuration`, cover the shared catalog. A component with metrics outside that catalog records them with `record`, on the client it already uses. They share the client's export, pending-measurement limit and shutdown.
 
-Keep the names and labels in a typed telemetry adapter next to the component, and have the component call its methods rather than `record` directly. Give the adapter the component's client, from the same getter the catalog calls use, as in `this.#recorder?.recordError(…)`. The getter returns `undefined` when the merchant sets `telemetry="false"`, so the opt-out holds. Don't create a client of your own:
+Keep the names and labels in a typed telemetry adapter next to the component, and have the component call its methods rather than `record` directly. Give the adapter the component's client, from the same getter the catalog calls use, as in `this.#recorder?.recordError(…)`. The getter returns `undefined` when the merchant sets `telemetry="false"`, so the opt-out holds. Don't create a second client for the adapter:
 
 ```ts
 // components/my-component/src/telemetry.ts

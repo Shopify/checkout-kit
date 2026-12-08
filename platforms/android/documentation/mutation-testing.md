@@ -7,11 +7,11 @@ It does not rewrite the source tree.
 
 ## Run
 
-With the normal Android development environment provisioned (`dev up`), run from
+With JDK 17 and the Android SDK installed, run from
 this repository's root:
 
 ```sh
-shadowenv exec -- /opt/dev/bin/dev android test mutation
+shadowenv exec -- platforms/android/gradlew -p platforms/android :shopify-checkout:mutationTest -PmutationTest=true
 ```
 
 Or from `platforms/android`:

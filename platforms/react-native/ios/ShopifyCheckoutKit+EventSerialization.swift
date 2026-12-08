@@ -1,6 +1,10 @@
 import Foundation
 import ShopifyCheckoutKit
 
+#if canImport(ShopifyAcceleratedCheckouts)
+    import ShopifyAcceleratedCheckouts
+#endif
+
 /**
  * Shared event serialization utilities for converting ShopifyCheckoutKit events
  * to React Native compatible dictionaries.

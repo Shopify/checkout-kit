@@ -2,6 +2,47 @@
 
 set -euo pipefail
 
+if [[ -n "${CHECKOUT_KIT_SWIFT_TOOLS:-}" ]]; then
+	resolve_tool() {
+		case "$1" in
+		swiftlint | swiftformat | xcodegen | xcresultparser)
+			local executable="$CHECKOUT_KIT_SWIFT_TOOLS/$1"
+			if [[ -x "$executable" ]]; then
+				printf '%s\n' "$executable"
+				return
+			fi
+			;;
+		esac
+		echo "Pinned Swift tool '$1' is unavailable. Run dev up." >&2
+		return 1
+	}
+
+	case "${1:-}" in
+	bootstrap)
+		for tool in swiftlint swiftformat xcodegen xcresultparser; do
+			resolve_tool "$tool" >/dev/null
+		done
+		;;
+	which)
+		resolve_tool "${2:-}"
+		;;
+	run)
+		tool="$(resolve_tool "${2:-}")"
+		if [[ "${3:-}" != "$2" ]]; then
+			echo "Usage: swift_mint run <tool> <tool> [arguments...]" >&2
+			exit 1
+		fi
+		shift 3
+		exec "$tool" "$@"
+		;;
+	*)
+		echo "Preprovisioned Swift tools support bootstrap, which and run." >&2
+		exit 1
+		;;
+	esac
+	exit
+fi
+
 if swift_mint_prefix="$(brew --prefix mint 2>/dev/null)"; then
 	exec "$swift_mint_prefix/bin/mint" "$@"
 fi

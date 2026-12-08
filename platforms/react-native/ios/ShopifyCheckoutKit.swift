@@ -5,6 +5,10 @@ import ShopifyCheckoutKit
 import SwiftUI
 import UIKit
 
+#if canImport(ShopifyAcceleratedCheckouts)
+    import ShopifyAcceleratedCheckouts
+#endif
+
 /// Canonical list of SDK lifecycle event types emitted by the
 /// per-`present()` dispatcher.
 ///
@@ -23,13 +27,11 @@ enum DispatchEventType: String, CaseIterable {
 }
 
 @objc(RCTShopifyCheckoutKit)
-class RCTShopifyCheckoutKit: NSObject {
+public class RCTShopifyCheckoutKit: NSObject {
     internal var checkoutSheet: UIViewController?
     private var checkoutEvents: CheckoutEventBridge?
     private weak var closingCheckoutSheet: UIViewController?
     private var checkoutPreload: CheckoutPreload?
-    private var acceleratedCheckoutsConfiguration: Any?
-    private var acceleratedCheckoutsApplePayConfiguration: Any?
 
     @objc var methodQueue: DispatchQueue {
         return DispatchQueue.main
@@ -39,7 +41,7 @@ class RCTShopifyCheckoutKit: NSObject {
         return true
     }
 
-    override init() {
+    override public init() {
         // The new architecture can create modules off the main thread.
         Self.performOnMainActor {
             ShopifyCheckout.configure {
@@ -277,31 +279,33 @@ class RCTShopifyCheckoutKit: NSObject {
             nil
         }
 
-        acceleratedCheckoutsConfiguration = ShopifyAcceleratedCheckouts.Configuration(
+        let configuration = ShopifyAcceleratedCheckouts.Configuration(
             storefrontDomain: storefrontDomain,
             storefrontAccessToken: storefrontAccessToken,
             customer: customer
         )
 
+        var applePayConfiguration: ShopifyAcceleratedCheckouts.ApplePayConfiguration?
         if let merchantIdentifier = applePayMerchantIdentifier, let contactFields = applyPayContactFields {
             do {
                 let fields = try contactFieldsToRequiredContactFields(contactFields)
 
-                acceleratedCheckoutsApplePayConfiguration = ShopifyAcceleratedCheckouts.ApplePayConfiguration(
+                applePayConfiguration = ShopifyAcceleratedCheckouts.ApplePayConfiguration(
                     merchantIdentifier: merchantIdentifier,
                     contactFields: fields,
                     supportedShippingCountries: Set(supportedShippingCountries ?? [])
                 )
 
-                AcceleratedCheckoutConfiguration.shared.applePayConfiguration = acceleratedCheckoutsApplePayConfiguration as? ShopifyAcceleratedCheckouts.ApplePayConfiguration
             } catch {
                 return NSNumber(value: false)
             }
         }
 
-        AcceleratedCheckoutConfiguration.shared.configuration = acceleratedCheckoutsConfiguration as? ShopifyAcceleratedCheckouts.Configuration
+        AcceleratedCheckoutConfiguration.shared.update(configuration: configuration, applePayConfiguration: applePayConfiguration)
 
-        NotificationCenter.default.post(name: Notification.Name("AcceleratedCheckoutConfigurationUpdated"), object: nil)
+        Self.performOnMainActor {
+            NotificationCenter.default.post(name: Notification.Name("AcceleratedCheckoutConfigurationUpdated"), object: nil)
+        }
 
         return NSNumber(value: true)
     }
@@ -311,7 +315,7 @@ class RCTShopifyCheckoutKit: NSObject {
             return NSNumber(value: false)
         }
 
-        return NSNumber(value: AcceleratedCheckoutConfiguration.shared.available)
+        return NSNumber(value: AcceleratedCheckoutConfiguration.shared.snapshot.available)
     }
 
     @objc func isApplePayAvailable() -> NSNumber {
@@ -319,7 +323,7 @@ class RCTShopifyCheckoutKit: NSObject {
             return NSNumber(value: false)
         }
 
-        let available = AcceleratedCheckoutConfiguration.shared.available && AcceleratedCheckoutConfiguration.shared.applePayAvailable
+        let available = AcceleratedCheckoutConfiguration.shared.snapshot.applePayAvailable
 
         return NSNumber(value: available)
     }

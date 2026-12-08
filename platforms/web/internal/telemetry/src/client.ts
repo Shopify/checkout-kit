@@ -3,6 +3,7 @@ import {
   DEFAULT_ENDPOINT,
   type Attributes,
   type Measurement,
+  type MetricSample,
 } from './otlp';
 import {toProtocolMethod} from './protocol-method';
 import {
@@ -75,27 +76,28 @@ class DefaultCheckoutKitTelemetry implements CheckoutKitTelemetryClient {
   }
 
   recordError(metric: TelemetryErrorMetric): void {
-    this.#recordCounter('checkout_kit_error', this.#attributes({
+    this.#recordCounter('checkout_kit_error', {
       category: metric.category,
       stage: metric.stage,
       code: metric.code,
+      ...(metric.reason === undefined ? {} : {reason: metric.reason}),
       retryable: metric.retryable,
       is_retry: metric.isRetry ?? false,
-    }));
+    });
   }
 
   recordProtocolDecodeError(metric: TelemetryProtocolDecodeErrorMetric): void {
-    this.#recordCounter('checkout_kit_protocol_decode_error', this.#attributes({
+    this.#recordCounter('checkout_kit_protocol_decode_error', {
       method: toProtocolMethod(metric.method, this.#protocolMethods),
       failure_type: metric.failureType,
-    }));
+    });
   }
 
   recordNavigationRetry(metric: TelemetryNavigationRetryMetric): void {
-    this.#recordCounter('checkout_kit_navigation_retry', this.#attributes({
+    this.#recordCounter('checkout_kit_navigation_retry', {
       reason: metric.reason,
       result: metric.result,
-    }));
+    });
   }
 
   record<Name extends RecordingMeasurement['name']>(
@@ -104,40 +106,15 @@ class DefaultCheckoutKitTelemetry implements CheckoutKitTelemetryClient {
     // The types reject reserved names, but a cast can still pass one.
     if (isCatalogMetricName(measurement.name)) return;
     const {product, ...rest} = measurement;
-    this.#record({
-      ...rest,
-      attributes: this.#attributes(rest.attributes, product),
-      timeUnixNano: this.#now(),
-    });
+    this.#record(rest, product);
   }
 
   recordNavigationDuration(metric: TelemetryNavigationDurationMetric): void {
-    this.#record({
-      type: 'histogram',
-      name: 'checkout_kit_navigation_duration_ms',
-      value: metric.milliseconds,
-      unit: 'ms',
-      attributes: this.#attributes({
-        result: metric.result,
-        preloaded: metric.preloaded,
-      }),
-      timeUnixNano: this.#now(),
-    });
+    this.#recordDuration('checkout_kit_navigation_duration_ms', metric);
   }
 
   recordReadyDuration(metric: TelemetryReadyDurationMetric): void {
-    if (!Number.isFinite(metric.milliseconds) || metric.milliseconds < 0) return;
-    this.#record({
-      type: 'histogram',
-      name: 'checkout_kit_ready_duration_ms',
-      value: metric.milliseconds,
-      unit: 'ms',
-      attributes: this.#attributes({
-        result: metric.result,
-        preloaded: metric.preloaded,
-      }),
-      timeUnixNano: this.#now(),
-    });
+    this.#recordDuration('checkout_kit_ready_duration_ms', metric);
   }
 
   flush(options: FlushOptions = {}): Promise<boolean> {
@@ -218,31 +195,35 @@ class DefaultCheckoutKitTelemetry implements CheckoutKitTelemetryClient {
     return false;
   }
 
-  #recordCounter(name: string, attributes: Attributes): void {
+  #recordDuration(
+    name: string,
+    metric: TelemetryNavigationDurationMetric | TelemetryReadyDurationMetric,
+  ): void {
     this.#record({
-      type: 'counter',
+      type: 'histogram',
       name,
-      attributes,
-      timeUnixNano: this.#now(),
+      value: metric.milliseconds,
+      unit: 'ms',
+      attributes: {result: metric.result, preloaded: metric.preloaded},
     });
   }
 
-  #attributes(attributes: Attributes, product = this.#product): Attributes {
-    return {
-      ...attributes,
-      product,
-      platform: this.#platform,
-    };
+  #recordCounter(name: string, attributes: Attributes): void {
+    this.#record({type: 'counter', name, attributes});
   }
 
-  #record(measurement: Measurement): void {
+  #record(measurement: MetricSample, product = this.#product): void {
     if (
       measurement.type === 'histogram' &&
       (!Number.isFinite(measurement.value) || measurement.value < 0)
     ) return;
     if (this.#stopped) return;
     if (this.#measurements.length >= this.#maxPendingMeasurements) return;
-    this.#measurements.push(measurement);
+    this.#measurements.push({
+      ...measurement,
+      attributes: {...measurement.attributes, product, platform: this.#platform},
+      timeUnixNano: this.#now(),
+    });
   }
 
   async #send(

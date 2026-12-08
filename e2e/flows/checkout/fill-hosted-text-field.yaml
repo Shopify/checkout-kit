@@ -9,7 +9,7 @@ appId: ${E2E_APP_ID}
           env:
             LOCATOR: "^${FIELD_LABEL}$"
             INITIAL_DIRECTION: "DOWN"
-- tapOn:
-    text: "^${FIELD_LABEL}$"
-- waitForAnimationToEnd
-- inputText: "${TEXT_TO_INPUT}"
+- runFlow:
+    file: input-text.yaml
+    env:
+      LOCATOR: "^${FIELD_LABEL}$"

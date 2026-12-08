@@ -217,8 +217,9 @@ class PKEncoder {
                 )
             }
 
-        if PKEncoder.US_TERRITORY_COUNTRY_CODES[postalAddress.country] != nil {
-            province = postalAddress.country
+        let territoryCode = postalAddress.isoCountryCode.uppercased()
+        if PKEncoder.US_TERRITORY_COUNTRY_CODES[territoryCode] != nil {
+            province = territoryCode
         }
 
         let addressLines = postalAddress.street

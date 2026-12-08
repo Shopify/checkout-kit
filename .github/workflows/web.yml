@@ -1,5 +1,7 @@
 name: Web
 
+permissions: {}
+
 on:
   workflow_call:
   workflow_dispatch:

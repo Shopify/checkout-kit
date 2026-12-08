@@ -1,5 +1,7 @@
 name: Android — Publish to Maven Central
 
+permissions: {}
+
 on:
   release:
     types:

@@ -37,6 +37,32 @@ Local runs default to zero retries. For a local retry-enabled run, set both
 `E2E_MAESTRO_TEST_RETRIES` and `E2E_JUNIT_REPORT`. Retry attempts share the workflow
 step's timeout; retries do not extend its wall-clock budget.
 
+## Typing
+
+Checkout flows share `flows/checkout/input-text.yaml`. It focuses the selected
+field, waits up to five seconds for the standard iOS keyboard, and reads the
+focused field before typing. A matching prefilled value is preserved. An existing
+different value is cleared and verified empty before replacement. The helper
+checks the complete accepted value and allows one refocus and replacement retry.
+These interaction retries are retained inside each flow's command artifacts;
+they are separate from suite retries.
+
+Call it with `LOCATOR` and `TEXT_TO_INPUT`. Address and hosted-field wrappers
+keep their scrolling and keyboard dismissal behavior. Optional parameters are:
+
+| Parameter | Behavior |
+| --- | --- |
+| `EXPECTED_TEXT` | Exact displayed value when formatting differs from typed text. |
+| `INPUT_CHUNKS` | JSON array of text segments, with animation settling between segments; used for card expiration. The joined segments must equal `TEXT_TO_INPUT`. |
+| `EMPTY_TEXT` | Additional exact placeholder recognized as an empty field. |
+| `MATCH_DIGITS=true` | Compare digits for formatted phone numbers. Other fields use exact matching. |
+| `EXPECT_SOFTWARE_KEYBOARD=false` | Skip the iOS software-keyboard check for hardware or custom keyboard tests; focused-field and accepted-value checks still apply. |
+
+Bitrise simulator workflows suppress and verify the standard keyboard's first-use
+Continuous Path introduction before installing the app. Local fresh simulators
+need the same fixture setup, or the introduction must be dismissed before testing.
+Keyboard onboarding is distinct from an absent keyboard that recovers on refocus.
+
 ## Failure triage
 
 1. Open the failing target's **Tests** tab from the PR comment or pipeline.
@@ -106,7 +132,7 @@ set `E2E_JUNIT_REPORT` to retain a fresh attempt directory even with zero retrie
 shadowenv exec -- env \
   E2E_JUNIT_REPORT="${TMPDIR:-/tmp}/checkout-kit-e2e/junit.xml" \
   E2E_MAESTRO_TEST_RETRIES=0 \
-  /opt/dev/bin/dev swift e2e tests/shared/checkout-present-and-close.yaml
+  ./e2e/scripts/run_local_e2e swift-ios tests/shared/checkout-present-and-close.yaml
 ```
 
 The report is saved at the requested path, with raw attempts beside it. Locate
@@ -125,11 +151,11 @@ values, checkout identifiers, and customer data before sharing log excerpts.
 Choose the PR branch and the specific `e2e-maestro-*` workflow in Bitrise's
 **Start build** screen to rerun one target, or choose `e2e` to run all four.
 
-For local reproduction, provision with `dev up`, boot a simulator or emulator,
+For local reproduction, provision with `scripts/setup_storefront_env`, boot a simulator or emulator,
 and run the matching target with the failed YAML file, for example:
 
 ```bash
-dev rn e2e android tests/shared/checkout-guest.yaml
+./e2e/scripts/run_local_e2e react-native-android tests/shared/checkout-guest.yaml
 ```
 
 Use the published native SDKs for React Native. Direct CI pins Android API 35 and
