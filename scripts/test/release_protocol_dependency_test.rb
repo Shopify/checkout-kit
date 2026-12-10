@@ -38,4 +38,26 @@ class ReleaseProtocolDependencyTest < Minitest::Test
       assert_includes protocol.lines, "tag=embedded-checkout-protocol/2026.09.28.1\n"
     end
   end
+
+  def test_ios_release_has_no_publish_workflow_and_dispatch_is_guarded
+    Dir.mktmpdir("ios-release") do |root|
+      swift_dir = File.join(root, "platforms/swift/Sources/ShopifyCheckout")
+      FileUtils.mkdir_p(swift_dir)
+      File.write(File.join(root, "ShopifyCheckoutKit.podspec"), "  s.version = \"4.2.0\"\n")
+      File.write(File.join(swift_dir, "ShopifyCheckoutKit.swift"), "public let version = \"4.2.0\"\n")
+      File.write(File.join(swift_dir, "MetaData.swift"), "  package static let version = \"4.2.0\"\n")
+
+      ios, error, status = Open3.capture3(VALIDATOR, "iOS", chdir: root)
+      assert status.success?, error
+      assert_includes ios.lines, "version=4.2.0\n"
+      assert_includes ios.lines, "tag=4.2.0\n"
+      assert_includes ios.lines, "publish_workflow=\n"
+    end
+
+    workflow = YAML.safe_load_file(File.expand_path("../../.github/workflows/release.yml", __dir__), aliases: true)
+    steps = workflow.fetch("jobs").values.flat_map { |job| job.fetch("steps", []) }
+    dispatch = steps.find { |step| step["name"] == "Dispatch publish workflow" }
+
+    assert_includes dispatch.fetch("if"), "steps.release.outputs.publish_workflow != ''"
+  end
 end

@@ -101,17 +101,25 @@ jobs:
           echo "  Tag: ${TAG}"
           echo "  Title: ${RELEASE_TITLE}"
           echo "  Prerelease: ${PRERELEASE}"
-          echo "  Publish workflow: ${PUBLISH_WORKFLOW}"
+          echo "  Publish workflow: ${PUBLISH_WORKFLOW:-none}"
           echo "  Mode: ${MODE}"
           if [ "$MODE" = "Dry run" ]; then
             echo "  Release creation: skipped"
             echo "  Publish dispatch: skipped"
           elif [ "$MODE" = "Draft release" ]; then
             echo "  Release creation: draft GitHub Release"
-            echo "  Publish dispatch: skipped until the draft release is manually published"
+            if [ -n "$PUBLISH_WORKFLOW" ]; then
+              echo "  Publish dispatch: skipped until the draft release is manually published"
+            else
+              echo "  Publish dispatch: none (${DISPLAY_PLATFORM} publishes via the GitHub Release tag)"
+            fi
           else
             echo "  Release creation: published GitHub Release"
-            echo "  Publish dispatch: ${PUBLISH_WORKFLOW} will be dispatched after release creation"
+            if [ -n "$PUBLISH_WORKFLOW" ]; then
+              echo "  Publish dispatch: ${PUBLISH_WORKFLOW} will be dispatched after release creation"
+            else
+              echo "  Publish dispatch: none (${DISPLAY_PLATFORM} publishes via the GitHub Release tag)"
+            fi
           fi
 
       - name: Create GitHub Release
@@ -146,7 +154,7 @@ jobs:
           gh release create "${args[@]}"
 
       - name: Dispatch publish workflow
-        if: ${{ inputs.mode == 'Production release' }}
+        if: ${{ inputs.mode == 'Production release' && steps.release.outputs.publish_workflow != '' }}
         env:
           TAG: ${{ steps.release.outputs.tag }}
           PUBLISH_WORKFLOW: ${{ steps.release.outputs.publish_workflow }}
@@ -180,7 +188,7 @@ jobs:
           - Version: ${VERSION}
           - Tag: \`${TAG}\`
           - Title: ${RELEASE_TITLE}
-          - Publish workflow: \`${PUBLISH_WORKFLOW}\`
+          - Publish workflow: \`${PUBLISH_WORKFLOW:-none}\`
           SUMMARY
 
           if [ -n "$ANDROID_PROTOCOL_VERSION" ]; then

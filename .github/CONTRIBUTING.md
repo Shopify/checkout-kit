@@ -369,7 +369,7 @@ Once merged, run the [Release package workflow](../../actions/workflows/release.
 2. Enter the expected version. The workflow reads the SDK version from the checked-in files and fails if the typed version does not match.
 3. Select `Dry run` first to review the release plan without creating a release.
 4. Rerun with `Draft release` to create a draft GitHub Release with generated release notes and the bare semver tag (e.g. `4.0.1`) for human review.
-5. Publish the draft release when ready. Publishing the draft kicks off the [Swift publish workflow](../../actions/workflows/swift-publish.yml), which publishes the new version to CocoaPods.
+5. Publish the draft release when ready. Publishing the tag makes the new version available to Swift Package Manager.
 
 ---
 

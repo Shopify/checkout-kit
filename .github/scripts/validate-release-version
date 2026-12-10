@@ -78,7 +78,7 @@ case "$PLATFORM_INPUT" in
     DISPLAY_PLATFORM="iOS"
     RELEASE_TITLE_PREFIX="Swift"
     TAG_PREFIX=""
-    PUBLISH_WORKFLOW="swift-publish.yml"
+    PUBLISH_WORKFLOW=""
 
     PODSPEC_FILE="ShopifyCheckoutKit.podspec"
     SWIFT_VERSION_FILE="platforms/swift/Sources/ShopifyCheckout/ShopifyCheckoutKit.swift"
