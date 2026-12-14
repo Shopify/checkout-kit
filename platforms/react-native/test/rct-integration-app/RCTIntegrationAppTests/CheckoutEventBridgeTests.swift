@@ -1,5 +1,5 @@
+@testable import CheckoutKitReactNativeSwift
 import Foundation
-@testable import RNShopifyCheckoutKit
 import ShopifyCheckoutKit
 import XCTest
 

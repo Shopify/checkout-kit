@@ -1,0 +1,58 @@
+appId: ${E2E_APP_ID}
+name: Line items, totals, delivery and messages changes reach the app
+tags:
+  - events
+  - smoke
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: start
+      E2E_STAND_IN_METHOD: ec.start
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: change
+      E2E_STAND_IN_METHOD: ec.line_items.change
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: totals
+      E2E_STAND_IN_METHOD: ec.totals.change
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: fulfillment
+      E2E_STAND_IN_METHOD: ec.fulfillment.change
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: messages
+      E2E_STAND_IN_METHOD: ec.messages.change
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# The kit passes all four changes to the app as one update callback, so the sample names each
+# update by the part of checkout that changed, with that part's key field.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-line-items:2:1"
+    timeout: 10000
+# Four changes were sent, so the kit made four update callbacks. This also fails when a
+# callback never arrived but a later one carried its change.
+- assertVisible:
+    id: "checkout-event-update:4"
+- assertVisible:
+    id: "checkout-event-totals:3500:1"
+- assertVisible:
+    id: "checkout-event-delivery:destination_1:1"
+- assertVisible:
+    id: "checkout-event-messages:inventory_updated:1"

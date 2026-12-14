@@ -1,6 +1,7 @@
-import { expect, startedCheckout, test } from "../../support";
+import { checkoutId, expect, orderId, startedCheckout, test } from "../../support";
 
-// Opening, closing and reopening <shopify-checkout>, and opening again after a failure.
+// Opening, closing and reopening <shopify-checkout>, the events the page gets after a reopen,
+// and opening again after a failure.
 test.describe("closing checkout with the browser's own controls", () => {
   test("pressing Escape dismisses the overlay, closes checkout, and dispatches close", async ({
     host,
@@ -77,6 +78,107 @@ test.describe("opening checkout again", () => {
     await expect.poll(() => host.eventTypes()).toEqual(["start", "close", "start"]);
     expect(await host.error()).toBeUndefined();
     expect(await host.checkout()).toEqual(startedCheckout);
+  });
+});
+
+// Each list of events is compared whole, so an event that arrives twice, or one left over from
+// the first checkout window, fails the test.
+test.describe("events after opening checkout again", () => {
+  const changedLineItems = { checkout: { lineItems: [{ id: "li_1", quantity: 2 }] } };
+
+  test("dispatches start and update once for each checkout window", async ({ host }) => {
+    const firstPopup = await host.startCheckout();
+    await firstPopup.waitForReadyResponse();
+    await firstPopup.start();
+    await firstPopup.lineItemsChange();
+    await expect.poll(() => host.eventTypes()).toEqual(["start", "update"]);
+    await host.overlayCloseButton.click();
+    await expect.poll(() => firstPopup.isClosed()).toBe(true);
+    await expect.poll(() => host.eventTypes()).toEqual(["start", "update", "close"]);
+
+    const popup = await host.openPopup();
+
+    expect(await host.checkout()).toBeUndefined();
+    await popup.waitForReadyResponse();
+    await popup.start();
+    await popup.lineItemsChange();
+    await expect
+      .poll(() => host.eventTypes())
+      .toEqual(["start", "update", "close", "start", "update"]);
+    await host.close();
+    await expect.poll(() => popup.isClosed()).toBe(true);
+    await expect
+      .poll(() => host.receivedEvents())
+      .toMatchObject([
+        { type: "start", detail: { checkout: startedCheckout } },
+        { type: "update", detail: changedLineItems },
+        { type: "close" },
+        { type: "start", detail: { checkout: startedCheckout } },
+        { type: "update", detail: changedLineItems },
+        { type: "close" },
+      ]);
+  });
+
+  test("dispatches complete once when checkout completes after the buyer closed it once", async ({
+    host,
+  }) => {
+    const firstPopup = await host.startCheckout();
+    await firstPopup.waitForReadyResponse();
+    await firstPopup.start();
+    await host.overlayCloseButton.click();
+    await expect.poll(() => firstPopup.isClosed()).toBe(true);
+    await expect.poll(() => host.eventTypes()).toEqual(["start", "close"]);
+
+    const popup = await host.openPopup();
+    await popup.waitForReadyResponse();
+    await popup.start();
+    await popup.complete();
+
+    await expect.poll(() => host.eventTypes()).toEqual(["start", "close", "start", "complete"]);
+    await host.close();
+    await expect.poll(() => popup.isClosed()).toBe(true);
+    await expect
+      .poll(() => host.receivedEvents())
+      .toMatchObject([
+        { type: "start" },
+        { type: "close" },
+        { type: "start", detail: { checkout: startedCheckout } },
+        {
+          type: "complete",
+          detail: { checkout: { id: checkoutId, status: "completed", order: { id: orderId } } },
+        },
+        { type: "close" },
+      ]);
+  });
+
+  test("dispatches error once when a checkout error ends checkout after the buyer closed it once", async ({
+    host,
+  }) => {
+    const firstPopup = await host.startCheckout();
+    await firstPopup.waitForReadyResponse();
+    await firstPopup.start();
+    await host.overlayCloseButton.click();
+    await expect.poll(() => firstPopup.isClosed()).toBe(true);
+    await expect.poll(() => host.eventTypes()).toEqual(["start", "close"]);
+
+    const popup = await host.openPopup();
+    await popup.waitForReadyResponse();
+    await popup.start();
+    await popup.error();
+
+    await expect.poll(() => popup.isClosed()).toBe(true);
+    await expect(host.overlay).not.toBeVisible();
+    const error = { code: "invalid_cart", message: "The cart is no longer valid." };
+    await expect
+      .poll(() => host.receivedEvents())
+      .toMatchObject([
+        { type: "start" },
+        { type: "close" },
+        { type: "start", detail: { checkout: startedCheckout } },
+        { type: "error", detail: { error } },
+        { type: "close" },
+      ]);
+    expect(await host.error()).toEqual(error);
   });
 });
 

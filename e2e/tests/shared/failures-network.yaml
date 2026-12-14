@@ -1,0 +1,29 @@
+appId: ${E2E_APP_ID}
+name: Checkout that loses its connection reports a network error, and opens normally once the connection is back
+tags:
+  - failures
+  - smoke
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+# The stand-in refuses connections for 2 seconds, and the page reloads, so the next page load
+# fails as it does when the device has no network.
+- tapOn: "^stand-in-goOffline$"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-fail:network_error:1"
+    timeout: 30000
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# Checkout opens normally again, and the kit loads the page anew.
+- runFlow:
+    file: ../../flows/stand-in/present-and-close.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+      E2E_STAND_IN_LOADED_BY: present

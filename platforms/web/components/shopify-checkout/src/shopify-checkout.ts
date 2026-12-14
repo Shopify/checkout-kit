@@ -42,6 +42,7 @@ import {
 import {
   HTMLElementBase,
   registerCustomElement,
+  upgradeProperties,
 } from "@shopify/checkout-kit-core/checkout/custom-element";
 import { Logger, coerceLogLevel } from "@shopify/checkout-kit-core/checkout/logger";
 import {
@@ -50,6 +51,7 @@ import {
   type CheckoutKitTelemetry,
 } from "@shopify/checkout-kit-core/checkout/telemetry";
 import { CK_VERSION } from "@shopify/checkout-kit-core/checkout/version";
+import { openInlineCheckoutPresentation } from "./experiments/inline";
 import type {
   CheckoutAttributes,
   CheckoutMethods,
@@ -62,6 +64,8 @@ import type {
   LogLevel,
   MessageRejectedDetail,
 } from "@shopify/checkout-kit-core/checkout/types";
+
+declare const __CHECKOUT_EXPERIMENT_INLINE__: boolean;
 
 export {
   DEFAULT_POPUP_WIDTH,
@@ -77,6 +81,17 @@ declare global {
 }
 
 const EMBED_DELEGATIONS = [EmbeddedCheckoutProtocol.Delegations.windowOpen] as const;
+
+// Properties a page set before the element was defined. `src` goes last, after the inputs
+// that shape how it opens.
+const UPGRADED_PROPERTIES: ReadonlyArray<keyof ShopifyCheckout & string> = [
+  "target",
+  "appearance",
+  "allowedOrigins",
+  "logLevel",
+  "telemetry",
+  "src",
+];
 
 /**
  * An element that renders a Shopify Checkout. Checkout opens in a popup or browser tab/window
@@ -146,7 +161,9 @@ export class ShopifyCheckout
   constructor() {
     super();
 
-    attachCheckoutShadow(this);
+    attachCheckoutShadow(this, this.#logger);
+    // After construction, so a subclass's fields exist when its setters run.
+    queueMicrotask(() => upgradeProperties(this, UPGRADED_PROPERTIES));
   }
 
   #checkout?: Checkout;
@@ -276,7 +293,8 @@ export class ShopifyCheckout
    * messages as trusted — they were dropped precisely because their origin was
    * not in the allowlist.
    */
-  onMessageRejected?: (detail: MessageRejectedDetail) => void;
+  // `declare`: a class field would replace a value set before the element was defined.
+  declare onMessageRejected?: (detail: MessageRejectedDetail) => void;
 
   #setAttribute(name: string, value: string | boolean | undefined) {
     setCheckoutAttribute(this, name, value);
@@ -361,7 +379,11 @@ export class ShopifyCheckout
       this.#errorIsSourceSpecific = false;
       this.#checkoutComparisonKey = undefined;
       try {
-        presentation = openCheckoutPresentation({
+        const openPresentation =
+          __CHECKOUT_EXPERIMENT_INLINE__ && target === "inline"
+            ? openInlineCheckoutPresentation
+            : openCheckoutPresentation;
+        presentation = openPresentation({
           element: this,
           src,
           target,
@@ -684,6 +706,8 @@ export class ShopifyCheckout
    */
 
   connectedCallback(): void {
+    // Also here, so an upgrade applies them before page code can use the element.
+    upgradeProperties(this, UPGRADED_PROPERTIES);
     this.#recorder?.start();
     updateCheckoutTargetClass(this, this.target);
 

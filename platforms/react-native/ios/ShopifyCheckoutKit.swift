@@ -153,7 +153,14 @@ public class RCTShopifyCheckoutKit: NSObject {
                 self.checkoutSheet = nil
             })
             self.checkoutEvents = events
-            guard let url = URL(string: checkoutURL), let viewController = self.getCurrentViewController() else {
+            guard let url = URL(string: checkoutURL) else {
+                // The Android kit refuses such a URL with `sdk_error` before the dismissal. Report the same.
+                events.checkoutDidFail(CheckoutFailureEvent(error: Self.unreadableCheckoutURLError))
+                events.checkoutDidDismiss()
+                onResult([true])
+                return
+            }
+            guard let viewController = self.getCurrentViewController() else {
                 events.checkoutDidDismiss()
                 onResult([true])
                 return
@@ -161,6 +168,11 @@ public class RCTShopifyCheckoutKit: NSObject {
             self.checkoutSheet = self.presentCheckout(url, from: viewController, delegate: events)
             onResult([true])
         }
+    }
+
+    /// The failure for a checkout URL string that `URL(string:)` cannot read, such as an empty string.
+    static var unreadableCheckoutURLError: CheckoutError {
+        CheckoutError(code: .sdkError, message: "Checkout requires an HTTPS URL.")
     }
 
     @MainActor

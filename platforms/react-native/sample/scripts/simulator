@@ -2,7 +2,7 @@
 
 # Determine an iOS Simulator destination string for xcodebuild.
 get_sim_destination() {
-  if [[ -n "$CURRENT_SIMULATOR_UUID" ]]; then
+  if [[ -n "${CURRENT_SIMULATOR_UUID:-}" ]]; then
     echo "id=$CURRENT_SIMULATOR_UUID"
     return
   fi

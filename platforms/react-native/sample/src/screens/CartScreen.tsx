@@ -29,6 +29,7 @@ import {useCart} from '../context/Cart';
 import {currency} from '../utils';
 import {useShopifyEventHandlers} from '../hooks/useCheckoutEventHandlers';
 import {AccessibilityIdentifiers} from '../accessibility/accessibilityIdentifiers';
+import {preloadObservation} from '../e2e/preloadObservation';
 
 function CartScreen(): React.JSX.Element {
   const {present, preload} = useShopifyCheckout();
@@ -85,7 +86,10 @@ function CartScreen(): React.JSX.Element {
     }
 
     const subscription = preload(checkoutURL, {
-      onStateChange: setPreloadState,
+      onStateChange: state => {
+        setPreloadState(state);
+        preloadObservation.recordCartState(state);
+      },
     });
 
     // Each call observes one preload request. Stop observing it when the cart
@@ -110,7 +114,14 @@ function CartScreen(): React.JSX.Element {
 
   const presentCheckout = async () => {
     if (checkoutURL) {
-      present(checkoutURL, sheetEventHandlers);
+      preloadObservation.recordCheckoutPresented();
+      present(checkoutURL, {
+        ...sheetEventHandlers,
+        onDismiss: () => {
+          preloadObservation.recordCheckoutDismissed();
+          sheetEventHandlers.onDismiss?.();
+        },
+      });
     }
   };
 

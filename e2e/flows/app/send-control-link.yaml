@@ -1,0 +1,13 @@
+appId: ${E2E_APP_ID}
+---
+# Sends E2E_COMMAND, a control link command with its parameters such as "clearPreload", to the
+# running app. The test asserts what the command changed.
+- openLink: "${E2E_CONTROL_LINK}/${E2E_COMMAND}"
+- waitForAnimationToEnd
+# iOS asks the user to confirm before it hands a custom scheme to an app.
+- runFlow:
+    when:
+      visible: "Open"
+    commands:
+      - tapOn: "Open"
+      - waitForAnimationToEnd

@@ -1,0 +1,27 @@
+appId: ${E2E_APP_ID}
+name: The app closes the stand-in checkout through the kit's handle
+tags:
+  - checkout-lifecycle
+  - full
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+
+# The close command calls dismiss() on the CheckoutHandle that present() returned.
+- openLink: "${E2E_CONTROL_LINK}/close"
+- waitForAnimationToEnd
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+
+# The kit sends its dismissal callback only when the buyer closes checkout, not when the app
+# does, so the count stays at zero.
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "0"

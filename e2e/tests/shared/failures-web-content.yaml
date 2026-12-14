@@ -1,0 +1,29 @@
+appId: ${E2E_APP_ID}
+name: When the web content process ends, the kit reports a failure, and checkout opens normally afterwards
+tags:
+  - failures
+  - smoke
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+# The stand-in server ends the process that renders the page: WebKit's web content process on
+# iOS, and the WebView's renderer process on Android.
+- tapOn: "^stand-in-endWebContent$"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-fail:web_content_process_terminated:1"
+    timeout: 30000
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# Checkout opens normally again, and the kit loads the page anew.
+- runFlow:
+    file: ../../flows/stand-in/present-and-close.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+      E2E_STAND_IN_LOADED_BY: present

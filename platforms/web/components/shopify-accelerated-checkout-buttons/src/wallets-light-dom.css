@@ -1,0 +1,26 @@
+/*
+ * Styles for the wallets in the element's light DOM, which page styles reach and the shadow root's
+ * don't. Each rule is scoped to the element with :where(), so the scope adds no specificity and a
+ * page restyles it with the same selectors a theme uses on the Online Store.
+ */
+
+/*
+ * Portable Wallets' rule for its More payment options link, from the stylesheet Online Store pages
+ * load and headless pages don't.
+ */
+:where(shopify-accelerated-checkout-buttons) .shopify-payment-button__more-options {
+  background: transparent;
+  border: 0 none;
+  cursor: pointer;
+  display: block;
+  font-size: 1em;
+  margin-top: 1em;
+  text-align: center;
+  text-decoration: underline;
+  width: 100%;
+}
+
+/* Smaller than the page's text, as Online Store's default theme (Horizon) shows it. */
+:where(shopify-accelerated-checkout-buttons) more-payment-options-link {
+  font-size: smaller;
+}

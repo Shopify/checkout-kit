@@ -564,7 +564,10 @@ button. Clicking anywhere else on the scrim brings the checkout window back to
 the front; clicks on content you put in its `overlay` slot are left to that
 content. If the browser blocks the window, the scrim instead says "Your browser
 blocked the checkout window from opening." with an "Open checkout" button that
-tries again. Hide it by either:
+tries again. The scrim covers the part of the page that the buyer sees. On a
+phone, a page wider than the screen lets the buyer scroll the screen across a
+larger area, and the scrim follows the screen as the buyer scrolls or zooms.
+Hide it by either:
 
 - Setting `display: none` on the element itself, or
 - Targeting the `overlay` shadow part:
@@ -574,6 +577,14 @@ shopify-checkout::part(overlay) {
   display: none;
 }
 ```
+
+Showing the scrim and taking it down move focus, which runs your page's focus
+listeners. If those listeners change the checkout or hide the element, the
+component shows or takes down the scrim again to match. Each of these is a
+round, and the first one counts. The component stops at 5 rounds, and the fifth
+round always takes the scrim down. A checkout that is still open then stays
+open without the scrim. If your page does not hide the element, the component
+also logs a warning at `log-level="warn"` or more verbose.
 
 ## Checkout lifecycle
 
@@ -758,6 +769,7 @@ Listen for `error` on the `<shopify-checkout>` element. Use
 | `cart_expired` | The cart or checkout session is no longer available. | Create a new cart and retry. |
 | `cart_completed` | The cart has already completed checkout. | Clear or create a new cart. |
 | `invalid_cart` | The cart cannot continue checkout. | Create a new cart and retry. |
+| `embedded_checkout_unavailable` | Embedded checkout is temporarily unavailable. | Offer a direct link to the cart’s checkout URL. |
 | `unsupported_browser` | The browser lacks support for Shadow DOM, native dialogs, or abortable event listeners. | Offer a direct link to the checkout URL. |
 | `sdk_error` | An internal Checkout Kit error has occurred (e.g. `src` is not a valid HTTPS checkout URL). | Log diagnostic context and offer a browser fallback. |
 | `unknown` | An unexpected error occurred. | Log diagnostic context and offer a browser fallback. |

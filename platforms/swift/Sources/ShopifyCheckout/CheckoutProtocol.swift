@@ -44,6 +44,13 @@ enum CheckoutProtocol {
         windowOpen.method
     ]
 
+    /// The supported methods that checkout sends as requests. Checkout waits for an answer to each
+    /// one. The other supported methods are notifications.
+    static let requestMethods: Set<String> = [
+        ready.method,
+        windowOpen.method
+    ]
+
     static func supportedProtocolMethod(_ message: String) -> String? {
         guard
             let envelope = try? JSONDecoder().decode(MethodEnvelope.self, from: Data(message.utf8)),

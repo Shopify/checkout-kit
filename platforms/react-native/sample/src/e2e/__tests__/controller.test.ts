@@ -6,6 +6,13 @@ class E2ECommandTargetSpy implements E2ECommandTarget {
   variantIdError: Error | null = null;
   addCartLineError: Error | null = null;
   onResetCart: (() => Promise<void>) | null = null;
+  prepareCount = 0;
+  onPrepare: (() => Promise<void>) | null = null;
+
+  async prepare() {
+    this.prepareCount += 1;
+    await this.onPrepare?.();
+  }
 
   async selectBuyerIdentityMode(mode: BuyerIdentityMode) {
     this.calls.push(`selectBuyerIdentityMode(${mode})`);
@@ -36,6 +43,26 @@ class E2ECommandTargetSpy implements E2ECommandTarget {
 
   async showCart() {
     this.calls.push('showCart');
+  }
+
+  async presentCheckout(url: string) {
+    this.calls.push(`presentCheckout(${url})`);
+  }
+
+  async closeCheckout() {
+    this.calls.push('closeCheckout');
+  }
+
+  async preloadCheckout(url: string) {
+    this.calls.push(`preloadCheckout(${url})`);
+  }
+
+  async clearPreload() {
+    this.calls.push('clearPreload');
+  }
+
+  async setPreloadingEnabled(enabled: boolean) {
+    this.calls.push(`setPreloadingEnabled(${enabled})`);
   }
 
   async report(failure: string) {
@@ -146,6 +173,106 @@ describe('E2EController', () => {
     await handle('/signIn', target);
 
     expect(target.calls).toEqual(['report(signIn is not implemented yet)']);
+  });
+
+  it('presents the stand-in checkout', async () => {
+    const target = new E2ECommandTargetSpy();
+
+    await handle('/standIn?scenario=start&port=9001', target);
+
+    expect(target.calls).toEqual([
+      'presentCheckout(https://localhost:9001/checkout?scenario=start)',
+    ]);
+  });
+
+  it('closes the presented checkout from app code', async () => {
+    const target = new E2ECommandTargetSpy();
+
+    const handled = await handle('/close', target);
+
+    expect(handled).toBe(true);
+    expect(target.calls).toEqual(['closeCheckout']);
+  });
+
+  it('presents the stand-in checkout of a cart', async () => {
+    const target = new E2ECommandTargetSpy();
+
+    await handle('/standIn?cart=second', target);
+
+    expect(target.calls).toEqual([
+      'presentCheckout(https://localhost:8456/checkout?scenario=ready&cart=second)',
+    ]);
+  });
+
+  it('preloads the url that the stand-in command presents', async () => {
+    const target = new E2ECommandTargetSpy();
+
+    await handle(
+      '/preloadStandIn?scenario=ready&port=9001&cart=first&preloadStatus=404',
+      target,
+    );
+
+    expect(target.calls).toEqual([
+      'preloadCheckout(https://localhost:9001/checkout?scenario=ready&cart=first&preloadStatus=404)',
+    ]);
+  });
+
+  it('clears the preload', async () => {
+    const target = new E2ECommandTargetSpy();
+
+    await handle('/clearPreload', target);
+
+    expect(target.calls).toEqual(['clearPreload']);
+  });
+
+  it.each([
+    ['false', false],
+    ['true', true],
+  ])('turns preloading %s', async (parameter, enabled) => {
+    const target = new E2ECommandTargetSpy();
+
+    await handle(`/preloading?enabled=${parameter}`, target);
+
+    expect(target.calls).toEqual([`setPreloadingEnabled(${enabled})`]);
+  });
+
+  it('prepares once, and runs no command before preparation ends', async () => {
+    const target = new E2ECommandTargetSpy();
+    const controller = new E2EController(target);
+    const releasePreparation = deferred();
+    target.onPrepare = () => releasePreparation.promise;
+
+    const first = controller.handle(controlLink('/clearPreload'));
+    const second = controller.handle(controlLink('/clearPreload'));
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(target.prepareCount).toBe(1);
+    expect(target.calls).toEqual([]);
+
+    releasePreparation.resolve();
+    await Promise.all([first, second]);
+
+    expect(target.prepareCount).toBe(1);
+    expect(target.calls).toEqual(['clearPreload', 'clearPreload']);
+  });
+
+  it('does not prepare for a link that is not a control link', async () => {
+    const target = new E2ECommandTargetSpy();
+
+    await new E2EController(target).handle('https://example.com/cart');
+
+    expect(target.prepareCount).toBe(0);
+  });
+
+  it('reports a failed preparation and runs no command', async () => {
+    const target = new E2ECommandTargetSpy();
+    target.onPrepare = async () => {
+      throw new Error('Diagnostics did not start');
+    };
+
+    await handle('/clearPreload', target);
+
+    expect(target.calls).toEqual(['report(Diagnostics did not start)']);
   });
 
   it('serializes concurrent commands', async () => {

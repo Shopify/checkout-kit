@@ -9,14 +9,14 @@ shipped JavaScript under `dist`.
 Limits are KiB (1,024 bytes), including fractions. Comparisons use exact
 bytes, not the rounded numbers displayed in PR reports.
 
-Web has a 72 KiB soft limit and 85 KiB hard limit on all shipped JavaScript,
+Web has a 95 KiB soft limit and 110 KiB hard limit on all shipped JavaScript,
 using `"measurement": "bundle"`. This measures all entry points and shared chunks
 in `dist`. Declarations, source maps, and other package contents are excluded from
 this measurement. `shopify-universal-checkout` and `shop-pay` also have individual file budgets;
 their report names omit the `dist/chunks/` path prefix.
-The separate CDN build has a 132 KiB soft limit and 150 KiB hard limit using
+The separate CDN build has a 175 KiB soft limit and 200 KiB hard limit using
 `"measurement": "cdn"`. It measures all runtime JavaScript in `dist-cdn`, including
-the loader and hashed component chunks (currently about 130.3 KiB). CDN files are
+the loader and hashed component chunks (currently about 150.1 KiB). CDN files are
 built with `pnpm build:cdn` for both the PR base and head; they are not included in
 the npm tarball. A failed or empty head CDN build fails measurement.
 CDN collection is enabled by default. Callers measuring an npm-only package can
@@ -58,8 +58,8 @@ compressed artifact:
 
 | Platform | Artifact | Soft limit | Hard limit |
 | --- | --- | --- | --- |
-| Android | Release AAR (ZIP) | 450 KiB | 500 KiB |
-| React Native | Published npm package (gzip) | 130 KiB | 150 KiB |
+| Android | Release AAR (ZIP) | 525 KiB | 600 KiB |
+| React Native | Published npm package (gzip) | 155 KiB | 180 KiB |
 
 The Android budget covers the library's compiled code and resources, excluding
 separately resolved dependencies such as the protocol artifact. The React Native

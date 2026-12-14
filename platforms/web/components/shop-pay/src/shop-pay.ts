@@ -49,6 +49,7 @@ import type { ShopPayFailure } from "./shop-pay.types";
 import {
   HTMLElementBase,
   registerCustomElement,
+  upgradeProperties,
 } from "@shopify/checkout-kit-core/checkout/custom-element";
 import { CK_VERSION } from "@shopify/checkout-kit-core/checkout/version";
 
@@ -57,6 +58,16 @@ declare global {
     "shop-pay": ShopPay;
   }
 }
+
+// Properties a page set before the element was defined. `src` goes last, after the inputs
+// that shape how it opens.
+const UPGRADED_PROPERTIES: ReadonlyArray<keyof ShopPay & string> = [
+  "button",
+  "target",
+  "logLevel",
+  "telemetry",
+  "src",
+];
 
 /**
  * Presents a Universal session. Set `src` to a Universal session URL and call `open()` from a
@@ -113,7 +124,9 @@ export class ShopPay extends HTMLElementBase implements CheckoutMethods {
 
   constructor() {
     super();
-    attachCheckoutShadow(this);
+    attachCheckoutShadow(this, this.#logger);
+    // After construction, so a subclass's fields exist when its setters run.
+    queueMicrotask(() => upgradeProperties(this, UPGRADED_PROPERTIES));
   }
 
   #session?: ShopPaySession;
@@ -174,7 +187,8 @@ export class ShopPay extends HTMLElementBase implements CheckoutMethods {
     setCheckoutTelemetry(this, value);
   }
 
-  onMessageRejected?: (detail: MessageRejectedDetail) => void;
+  // `declare`: a class field would replace a value set before the element was defined.
+  declare onMessageRejected?: (detail: MessageRejectedDetail) => void;
 
   open(): void {
     if (this.#dispatchingBlocked) {
@@ -319,6 +333,8 @@ export class ShopPay extends HTMLElementBase implements CheckoutMethods {
   }
 
   connectedCallback(): void {
+    // Also here, so an upgrade applies them before page code can use the element.
+    upgradeProperties(this, UPGRADED_PROPERTIES);
     updateShopPayButton(this);
     this.#recorder?.start();
     updateCheckoutTargetClass(this, this.target);

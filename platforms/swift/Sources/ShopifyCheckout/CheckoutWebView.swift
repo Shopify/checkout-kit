@@ -378,7 +378,14 @@ class CheckoutWebView: WKWebView {
     var isBridgeAttached = false
     private var bridgeRegistration: ScriptMessageHandlerRegistration?
 
-    var client: (any CheckoutCommunicationProtocol)?
+    /// The protocol client of the presentation that shows this view, or nil between presentations.
+    var client: (any CheckoutCommunicationProtocol)? {
+        didSet { protocolClient.merchant = client }
+    }
+
+    /// Passes checkout's messages to `client` and the kit defaults, in the order checkout posted them.
+    private lazy var protocolClient = ComposedCheckoutCommunicationClient(defaults: defaultClientBindings)
+
     var externalURLHandler: any ExternalURLHandling = UIApplicationExternalURLHandler()
     var linkActionProvider: ((CheckoutLink) -> CheckoutLinkAction)?
 
@@ -821,14 +828,8 @@ extension CheckoutWebView: WKScriptMessageHandler {
             return
         }
 
-        Task { @MainActor in
-            let composedClient = ComposedCheckoutCommunicationClient(
-                merchant: client,
-                defaults: defaultClientBindings
-            )
-            if let response = await composedClient.process(body) {
-                await checkoutBridge.sendResponse(self, messageBody: response)
-            }
+        protocolClient.receive(body) { [self] response in
+            await checkoutBridge.sendResponse(self, messageBody: response)
         }
     }
 
@@ -843,15 +844,10 @@ extension CheckoutWebView: WKScriptMessageHandler {
                 .init(method: .init(method: "ec.error"), failureType: .envelope)
             )
         }
-        Task { @MainActor in
-            let composedClient = ComposedCheckoutCommunicationClient(
-                merchant: client,
-                defaults: defaultClientBindings
-            )
-            if let response = await composedClient.process(body) {
-                await checkoutBridge.sendResponse(self, messageBody: response)
-            }
-
+        // A terminal error ends the session after the notifications that checkout posted before it.
+        protocolClient.receive(body) { [self] response in
+            await checkoutBridge.sendResponse(self, messageBody: response)
+        } onProcessed: { [self] in
             guard !hasHandledTerminalFailure else { return }
 
             // `ec.error` denotes a terminal session error. Message severity selects the public

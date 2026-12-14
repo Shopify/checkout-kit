@@ -65,8 +65,10 @@ export default {
   ],
   options: {
     tsPreCompilationDeps: true,
-    // Telemetry owns its test/config project; its runtime still participates in these checks.
-    exclude: "^internal/telemetry/(?!src(?:/|$))",
+    // Telemetry and the accelerated checkout buttons own their test/config projects (the buttons'
+    // also hold their lab); their runtime still participates in these checks.
+    exclude:
+      "^(?:internal/telemetry|components/shopify-accelerated-checkout-buttons)/(?!src(?:/|$))",
     enhancedResolveOptions: { exportsFields: ["exports"], conditionNames: ["import", "default"] },
     doNotFollow: { path: "node_modules" },
     tsConfig: { fileName: "tsconfig.json" },

@@ -15,6 +15,9 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -65,13 +68,18 @@ class PreloadCacheHitLog(
 
         private const val OBSERVATION_TAG = "PreloadObservability"
         private const val OBSERVATION_BOUNDARY_PREFIX = "Observation started: "
+        private const val LOGCAT_START_MARGIN_MS = 1_000L
 
         /** Follows this process's SDK diagnostics plus the boundary that arms this observation. */
         private fun followOwnLogcat(): LogStream {
+            // Logcat can attach after the boundary is written. Starting from a time just before,
+            // rather than from its last line, keeps the boundary in the stream either way.
+            val since = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
+                .format(Date(System.currentTimeMillis() - LOGCAT_START_MARGIN_MS))
             val process = ProcessBuilder(
                 "logcat",
                 "-T",
-                "1",
+                since,
                 "--pid=${Process.myPid()}",
                 "$OBSERVATION_TAG:D",
                 "PreloadCache:D",

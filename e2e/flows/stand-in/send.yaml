@@ -1,0 +1,10 @@
+appId: ${E2E_APP_ID}
+---
+# Taps the stand-in checkout's button for one step, E2E_STAND_IN_STEP, and waits until the page
+# has posted E2E_STAND_IN_METHOD to the kit. The iOS kit handles each message in a task of its
+# own, so messages posted back to back can reach the app in another order. A flow that checks
+# what several messages did sends them through this flow, one at a time.
+- tapOn: "^stand-in-${E2E_STAND_IN_STEP}$"
+- extendedWaitUntil:
+    visible: "^stand-in-sent-${E2E_STAND_IN_METHOD}$"
+    timeout: 10000

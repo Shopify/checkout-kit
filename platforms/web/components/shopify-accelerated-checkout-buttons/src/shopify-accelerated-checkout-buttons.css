@@ -1,0 +1,315 @@
+:host {
+  display: block;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+.wallets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Size-query container for the skeleton rules below, only while loading: size containment
+   gives the element no intrinsic width, so rendered wallets must not keep it. */
+.wallets[data-state="loading"] {
+  container-type: inline-size;
+  container-name: wallets;
+}
+
+/* The skeleton and the wallets' slot share one cell. While loading, the slot stacks above the
+   skeleton, which ignores the pointer, so wallets that render early stay visible and clickable.
+   The stacking ends with loading, so it doesn't cap overlays the wallets open later. */
+/* Each child keeps its own content's height instead of stretching to the other's, so the element
+   can tell when wallets paint and clear the skeleton then. */
+.wallets > * {
+  grid-area: 1 / 1;
+  align-self: start;
+}
+
+/* The adapter's mount is in the light DOM and shows through this slot. A slot has no box of its own
+   (`display: contents`), so give it one: it is the grid item that stacks with the skeleton. */
+.wallets > slot {
+  display: block;
+}
+
+.wallets[data-state="loading"] > :not(.skeleton-grid) {
+  z-index: 1;
+}
+
+/* The buyer consent notice: its own row under the wallets, like Online Store's. `<small>` already
+   makes it smaller; the font and color are the page's. */
+.wallets > .buyer-consent {
+  grid-area: 2 / 1;
+  display: block;
+  margin-block-start: 1em;
+}
+
+.buyer-consent a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* The policy dialog, laid out like Portable Wallets' policy modal on Online Store: modal, in the
+   top layer, so the page and its selections stay put. It takes the page's font. */
+.buyer-consent-dialog {
+  box-sizing: border-box;
+  width: min(383px, calc(100vw - 32px));
+  max-height: 60vh;
+  margin: 20vh auto auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: #fff;
+  color: #000;
+  animation: buyer-consent-dialog-in 0.3s ease-out;
+}
+
+.buyer-consent-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.buyer-consent-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+  animation: buyer-consent-backdrop-in 0.3s ease-out;
+}
+
+/* As on Online Store: the backdrop fades in, the dialog slides down (a sheet, up). */
+@keyframes buyer-consent-dialog-in {
+  from {
+    transform: translateY(-24px);
+    opacity: 0;
+  }
+}
+
+@keyframes buyer-consent-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes buyer-consent-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.buyer-consent-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 21px 21px 16px;
+}
+
+.buyer-consent-dialog__header h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+}
+
+.buyer-consent-dialog__header h2::first-letter {
+  text-transform: uppercase;
+}
+
+.buyer-consent-dialog__close {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #6b6b6b;
+  cursor: pointer;
+}
+
+.buyer-consent-dialog__close:hover {
+  color: #000;
+}
+
+.buyer-consent-dialog__content {
+  overflow-y: auto;
+  /* Scrolling past either end stays in the policy instead of moving the page. */
+  overscroll-behavior: contain;
+  padding: 0 21px 21px;
+}
+
+.buyer-consent-dialog__content .skeleton {
+  display: block;
+  height: 14px;
+  margin-bottom: 7px;
+  background: #dedede;
+}
+
+.buyer-consent-dialog__content .skeleton:last-child {
+  width: 50%;
+}
+
+.buyer-consent-dialog__content > :first-child {
+  margin-top: 0;
+}
+
+/* A bottom sheet on narrow screens, as on Online Store. */
+@media (max-width: 640px) {
+  .buyer-consent-dialog {
+    width: 100%;
+    max-width: none;
+    margin: auto auto 0;
+    border-radius: 5px 5px 0 0;
+    animation-name: buyer-consent-sheet-in;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .buyer-consent-dialog,
+  .buyer-consent-dialog::backdrop {
+    animation: none;
+  }
+}
+
+.buyer-consent-dialog__frame {
+  display: block;
+  width: 100%;
+  min-height: 50vh;
+  border: 0;
+}
+
+.buyer-consent-dialog__frame[hidden] {
+  display: none;
+}
+
+.buyer-consent-dialog__fallback {
+  margin: 0;
+}
+
+.buyer-consent-dialog__fallback a {
+  color: inherit;
+}
+
+/* ---- Loading skeleton: one visible block; invisible slots give it the wallet buttons' footprint ---- */
+
+.skeleton-grid {
+  /* Portable Wallets' horizontal cart grid sizes buttons by `--button-inline-size` when set.
+     The vertical rule below reads only `--button-block-size`. Portable Wallets' cart container
+     sizes every button to its grid, one wallet included, so there's no single-button size. */
+  --skeleton-slot-block-size: clamp(
+    25px,
+    var(
+      --shopify-accelerated-checkout-button-inline-size,
+      var(--shopify-accelerated-checkout-button-block-size, 42px)
+    ),
+    55px
+  );
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: 1fr;
+  column-gap: 10px;
+  row-gap: var(--shopify-accelerated-checkout-row-gap, 8px);
+  /* Cap at half a single button's height so pill or large radii stay consistent when the block
+     expands to multiple rows, and percentage radii don't stretch into an ellipse. */
+  border-radius: min(
+    var(--shopify-accelerated-checkout-button-border-radius, 4px),
+    calc(var(--skeleton-slot-block-size) / 2)
+  );
+  background-color: var(--shopify-accelerated-checkout-skeleton-background-color, #dedede);
+  animation: shopify-accelerated-checkout-skeleton
+    var(--shopify-accelerated-checkout-skeleton-animation-duration, 4s)
+    var(--shopify-accelerated-checkout-skeleton-animation-timing-function, ease) -0.168s infinite;
+}
+
+.skeleton-grid--vertical {
+  --skeleton-slot-block-size: clamp(
+    25px,
+    var(--shopify-accelerated-checkout-button-block-size, 54px),
+    55px
+  );
+}
+
+.skeleton-slot {
+  visibility: hidden;
+  min-width: 0;
+  block-size: var(--skeleton-slot-block-size);
+}
+
+.skeleton-grid--resizing {
+  overflow: hidden;
+  transition: height 250ms ease;
+}
+
+/* ---- Wrapping: matches the wallet buttons' grid at each width. Other skeletons stack. ---- */
+
+.skeleton-grid--wrap {
+  grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
+}
+
+/* < 210px: one column. */
+@container wallets (width < 210px) {
+  .skeleton-grid--wrap {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 210–320px, 3 or 5 slots: centre the last one. */
+@container wallets (210px <= width) and (width < 320px) {
+  .skeleton-grid--wrap:is([data-slot-count="3"], [data-slot-count="5"])
+    > .skeleton-slot:last-child {
+    grid-column: 1 / -1;
+    justify-self: var(--shopify-accelerated-checkout-inline-alignment, center);
+    width: calc((100% - 10px) / 2);
+  }
+}
+
+/* 320–430px, 4 slots: 2 + 2 instead of 3 + 1. */
+@container wallets (320px <= width) and (width < 430px) {
+  .skeleton-grid--wrap[data-slot-count="4"] {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* 320–540px, 5 slots: 3 on top, 2 centred underneath. */
+@container wallets (320px <= width) and (width < 540px) {
+  .skeleton-grid--wrap[data-slot-count="5"] {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .skeleton-grid--wrap[data-slot-count="5"] > .skeleton-slot {
+    grid-column: span 2;
+  }
+  .skeleton-grid--wrap[data-slot-count="5"] > .skeleton-slot:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+}
+
+/* 430–650px, 6 slots: 3 + 3 instead of 4 + 2 or 5 + 1. */
+@container wallets (430px <= width) and (width < 650px) {
+  .skeleton-grid--wrap[data-slot-count="6"] {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@keyframes shopify-accelerated-checkout-skeleton {
+  50%,
+  100% {
+    opacity: var(--shopify-accelerated-checkout-skeleton-animation-opacity-start, 1);
+  }
+  75% {
+    opacity: var(--shopify-accelerated-checkout-skeleton-animation-opacity-end, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-grid {
+    animation: none;
+  }
+  .skeleton-grid--resizing {
+    transition: none;
+  }
+}
+
+/* Forced colours strip backgrounds; keep the skeleton visible. */
+@media (forced-colors: active) {
+  .skeleton-grid {
+    background-color: GrayText;
+  }
+}

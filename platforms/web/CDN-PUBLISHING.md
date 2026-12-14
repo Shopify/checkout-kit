@@ -115,11 +115,13 @@ The npm component subpath (`@shopify/checkout-kit/shopify-checkout`) and CDN
 loader (`src/cdn-loader.ts`) both use
 `components/shopify-checkout/src/register.ts`, which registers the element
 through `ShopifyCheckout.register()`. The npm root import registers nothing.
-New components get their own npm subpaths and loader entries. To promote a
-component into the CDN, first give it a public npm subpath, then add its custom
-element tag to `supportedComponents` and a static registration import to the
-CDN loader manifest, and add it to `cdn-components.json` with its registration
-module and the channels it ships on (see [Component channels](#component-channels)).
+Each component gets a loader entry and, unless it's CDN-only, its own npm
+subpath. To add a component to the CDN, add its custom element tag to
+`supportedComponents` and a static registration import to the CDN loader
+manifest, and add it to `components.json` with its registration module, the
+channels it ships on (see [Component channels](#component-channels)), and
+`"npm": false` if it ships on the CDN only (see
+[CDN-only components](#cdn-only-components)).
 `build:cdn` builds each listed component on its own before the loader, so the
 component keeps its dependency graph self-contained. The shared URL-injection
 helper wires its hashed retry chunk under `assets/<tag>/`; those paths remain
@@ -129,7 +131,7 @@ component source tree.
 
 - `pnpm build:npm` uses `vite.config.ts` to produce the npm package in `dist/`.
 - `pnpm build:cdn` (`scripts/build-cdn.mjs`) uses `vite.cdn.config.ts` to build each
-  component in `cdn-components.json` that ships on the build's channel, followed by the
+  component in `components.json` that ships on the build's channel, followed by the
   loader. The first component's build cleans `dist-cdn/`; the others and the loader append
   their outputs. Component bundles use `codeSplitting: false`, and the loader imports their
   hashed paths. `dist-cdn/` is excluded from the npm package.
@@ -138,8 +140,9 @@ component source tree.
 
 ### Component channels
 
-Each entry in `cdn-components.json` lists the CDN channels the component ships
-on: `stable`, `unstable`, or both. A CDN build is for one channel, set by
+Each entry in `components.json` lists the CDN channels the component ships
+on: `stable`, `unstable`, or both. A CDN-only component can list none yet: then
+no build includes it, on the CDN or npm. A CDN build is for one channel, set by
 `CHECKOUT_KIT_CDN_CHANNEL`; unset, it builds for `stable`. The CDN deploy sets it
 from the same release policy that selects the upload destination, and refuses to
 upload a build made for another channel. Local builds, pull request checks, and
@@ -153,6 +156,35 @@ change that adds `stable` to its channels. Every `stable` component is also on
 
 A component's loader entry must exist only in builds that include it: the build
 fails if the loader imports a component its channel doesn't build.
+
+### CDN-only components
+
+A component with `"npm": false` in `components.json` ships on the CDN only.
+It has a loader entry and a CDN chunk, but no npm subpath, and none of its code
+is in the npm package, so no deep import can reach it. Its guide in
+`documentation/` is left out of the npm package too (`files` in `package.json`).
+Its custom element is still part of the Checkout Kit release whose version the
+CDN build carries.
+
+`pnpm verify` checks the built distributions against `components.json`:
+
+- Every other component has its `./<tag>` export and its `dist/<tag>.js` entry.
+- A CDN-only component has neither, and no file in `dist/` mentions its tag.
+- The CDN build has a chunk directory and a loader entry for exactly the
+  components that ship on its channel, so a stable build contains no
+  `unstable`-only component.
+- Each CDN-only component's own build matches its approved `api/` declarations
+  and passes its package tests (`scripts/check-cdn-only-apis.mjs`).
+
+A component can be both CDN-only and `unstable`-only. It is then available
+only on the [internal testing channel](#internal-testing-channel), with the same
+restrictions as any unstable build: it is not announced, documented, or
+supported for consumers until a reviewed change adds `stable` to its channels.
+
+To give a CDN-only component an npm subpath later, remove `"npm": false`, add
+its `./<tag>` export and npm entry, approve its public API declarations, and
+add a changeset. From that release on, it ships on npm like every other
+component.
 
 Each build cleans only its own output directory. The CDN build does not depend
 on npm output or a published npm release. `pnpm pack` builds only the npm

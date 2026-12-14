@@ -76,8 +76,8 @@ Package names link to their integration guides. These are the versions tracked b
 
 | Package | Version | Installation |
 | --- | --- | --- |
-| [`ShopifyCheckoutKit`](platforms/swift/README.md) | `4.2.0` | Swift Package Manager, CocoaPods |
-| [`ShopifyAcceleratedCheckouts`](platforms/swift/README.md#accelerated-checkouts) | `4.2.0` | Swift Package Manager, CocoaPods subspec |
+| [`ShopifyCheckoutKit`](platforms/swift/README.md) | `4.2.0` | Swift Package Manager |
+| [`ShopifyAcceleratedCheckouts`](platforms/swift/README.md#accelerated-checkouts) | `4.2.0` | Swift Package Manager |
 | [`com.shopify:checkout-kit`](platforms/android/README.md) | `4.1.1` | Maven Central |
 | [`@shopify/checkout-kit-react-native`](platforms/react-native/README.md) | `4.0.4` | npm `latest` |
 | [`@shopify/checkout-kit`](platforms/web/README.md) | `4.0.1` | npm `latest` |

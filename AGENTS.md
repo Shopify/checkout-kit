@@ -2,7 +2,7 @@
 
 ```
 platforms/
-  swift/         # iOS Swift Package and CocoaPods sources
+  swift/         # iOS Swift Package sources
   android/       # Android library and sample apps
   react-native/  # React Native wrapper
   web/           # Web component package and sample app
@@ -31,6 +31,19 @@ Run all affected platforms for shared changes. Lint is read-only; use the
 platform formatter only when intentionally applying corrections. API baseline
 updates still require explicit authorization.
 
+## Experiments
+
+Experiment source and tests are allowed in the public repository; they must be
+safe to disclose. Incubating work is confidential and must never land in the
+public repository or its artifacts. Disabling a build flag does not make source
+private and does not replace an incubation or promotion review.
+
+For Web experiments, use a per-feature compile-time constant that defaults to
+false in every ordinary build. Opt in only through an explicit preview/test configuration. Keep
+experimental modules free of top-level effects. Check emitted JS, source maps,
+declarations, manifests, and the npm tarball; a runtime flag alone is insufficient.
+Do not add experiment-only members to approved public API contracts.
+
 ## Web public API contracts
 
 Web SDK packages keep approved declarations and package exports in their `api/`
@@ -57,8 +70,8 @@ written into the repo-root Swift package lockfile.
 ## React Native and the native SDKs
 
 **Default: do not pass `--local`, and do not set `USE_LOCAL_SDK=1`.** React Native builds
-resolve the published native SDKs through SwiftPM for the iOS sample, CocoaPods for
-native iOS unit tests, and Maven Central for Android. That is what CI does, and
+resolve the published native SDKs through SwiftPM for the iOS sample and native iOS
+unit tests, and Maven Central for Android. That is what CI does, and
 it is what almost all React Native work needs.
 
 ### The question that decides it
@@ -82,7 +95,7 @@ integrate the React Native side against it now, before that native SDK version s
 Expect this state while you do it:
 
 - CI stays red and the PR is not mergeable. CI resolves published artifacts only. It does not
-  accept a `Podfile.lock` or a Maven resolution produced by `--local`.
+  accept a Maven resolution or `Package.resolved` pin that cannot resolve from published artifacts.
 - The PR becomes mergeable once the native release reaches every supported channel and
   `checkoutKit.nativeSdkVersions` is bumped to it.
 
@@ -93,12 +106,15 @@ This is a local development aid for early integration. It is not part of normal 
 The native SDK release and its React Native adoption are intentionally separate:
 
 1. Land and publish the Swift and/or Android public API.
-2. Once that version is available through the supported SwiftPM, CocoaPods, and Maven Central integrations, open a React Native PR that bumps `checkoutKit.nativeSdkVersions` and adopts the API.
+2. Once that version is available through the supported SwiftPM and Maven Central integrations, open a React Native PR that bumps `checkoutKit.nativeSdkVersions` and adopts the API.
 
-The iOS sample uses SwiftPM exclusively. The published wrapper still includes its
-podspec, and native unit tests still use CocoaPods. Before adopting a Swift API
-unavailable through CocoaPods, migrate that harness and decide the wrapper's
-CocoaPods compatibility policy.
+The iOS sample and native iOS unit tests use SwiftPM exclusively. The published wrapper still
+includes `RNShopifyCheckoutKit.podspec`, which pins the `ShopifyCheckoutKit` pods to
+`checkoutKit.nativeSdkVersions.ios`. `4.2.0` is the last Swift SDK release on CocoaPods Trunk:
+`ShopifyCheckoutKit.podspec` and the repository's CocoaPods tooling are removed. Before you move
+`checkoutKit.nativeSdkVersions.ios` past `4.2.0`, decide the wrapper's CocoaPods compatibility
+policy. `platforms/react-native/scripts/check-swiftpm-pin.mjs` fails while the package ships a
+podspec and the iOS pin is past `4.2.0`.
 
 When reviewing either PR, do not report the absence of the other step as a defect. In
 particular, do not ask a native SDK PR to update the React Native pin or bridge in the
@@ -115,7 +131,7 @@ but the PR does not update `checkoutKit.nativeSdkVersions`.
 
 `--local` concerns the native SDK sources:
 
-- `platforms/swift/` — the iOS Swift SDK / CocoaPods sources
+- `platforms/swift/` — the iOS Swift SDK sources
 - `platforms/android/` — the Android SDK / Maven artifact sources
 - `protocols/universal-commerce-protocol/embedded-checkout-protocol/languages/kotlin/` — Kotlin protocol artifacts consumed by the Android SDK
 
@@ -127,7 +143,7 @@ either way:
 
 ### What it does
 
-- iOS native tests: wires CocoaPods to the in-repo `platforms/swift/` sources via a local path instead of a released pod version. The SwiftPM sample requires published SDKs and rejects local mode.
+- iOS native tests: injects a local SwiftPM override pointing at the repo root (`checkout-kit`) into the generated `RCTIntegrationApp.xcodeproj` without modifying tracked files. The SwiftPM sample requires published SDKs and rejects local mode.
 - Android: publishes the in-repo Android SDK and Kotlin protocol artifacts to Maven Local, then resolves `com.shopify:checkout-kit` and `com.shopify:embedded-checkout-protocol` from there.
 
 ```bash
@@ -141,9 +157,8 @@ Re-run the relevant command whenever `platforms/swift/`, `platforms/android/`, o
 
 ### Rules
 
-- Never commit a `Podfile.lock` generated with `--local`. It records a local path, and
-  `platforms/react-native/scripts/check_published_podfile_lock` fails CI on it. Regenerate with
-  `(cd platforms/react-native && env -u USE_LOCAL_SDK pnpm sample test:ios)`.
+- Keep `platforms/react-native/test/rct-integration-app/Package.resolved` pinned to
+  `checkoutKit.nativeSdkVersions.ios` in `platforms/react-native/package.json`.
 - Never hardcode `USE_LOCAL_SDK=1` into a script, development configuration, or a workflow. It has to stay an
   explicit choice made on the command line, or local runs stop matching CI and can resolve a
   stale artifact from `~/.m2`. `platforms/react-native/scripts/check_no_local_sdk_default` fails

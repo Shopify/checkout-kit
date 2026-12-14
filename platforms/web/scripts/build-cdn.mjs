@@ -2,7 +2,7 @@
 // `node scripts/build-cdn.mjs --list` prints those components as JSON instead.
 import { spawnSync } from "node:child_process";
 
-import { cdnComponentsFor, resolveCdnChannel } from "./cdn-components.mjs";
+import { cdnComponentsFor, resolveCdnChannel } from "./components.mjs";
 
 const channel = resolveCdnChannel();
 const components = cdnComponentsFor(channel);

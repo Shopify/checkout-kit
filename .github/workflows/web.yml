@@ -52,6 +52,10 @@ jobs:
       - name: Check approved public API
         run: node scripts/check-api.mjs
 
+      # CDN-only components aren't in the published package, so each checks its own api/ contract.
+      - name: Check approved CDN-only component APIs
+        run: node scripts/check-cdn-only-apis.mjs
+
       - name: Upload public API comparison
         if: ${{ !cancelled() && hashFiles('platforms/web/build/api-report.json') != '' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

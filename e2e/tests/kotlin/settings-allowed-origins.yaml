@@ -1,0 +1,45 @@
+appId: ${E2E_APP_ID}
+name: The kit drops messages from origins outside the allowed origins
+# Kotlin only: the WebView reports the origin of a page that a second origin loaded. Unit
+# tests check the allowlist on both kits (COVERAGE.md).
+tags:
+  - settings
+  - smoke
+  - stand-in
+---
+# The otherOrigin step loads the page again from 127.0.0.1. The kit always trusts the origin
+# it loaded, localhost, so only the second page tests the allowed origins. The app launches
+# once, and each presentation configures the kit with its own allowed origins.
+
+- runFlow: ../../flows/app/launch.yaml
+
+# An allowed origin that does not match: the kit drops the handshake and never answers.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: otherOrigin
+      E2E_STAND_IN_PARAMS: "&allowedOrigins=https%3A%2F%2Fmerchant.example.test"
+- extendedWaitUntil:
+    visible: '^stand-in-host-127\.0\.0\.1$'
+    timeout: 30000
+# The page shows this marker only after 5 seconds with no answer.
+- extendedWaitUntil:
+    visible: "^stand-in-ready-unanswered$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+
+# The second origin allowed: the kit answers the same handshake.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: otherOrigin
+      E2E_STAND_IN_PARAMS: "&allowedOrigins=https%3A%2F%2F127.0.0.1%3A${E2E_STAND_IN_PORT}"
+- extendedWaitUntil:
+    visible: '^stand-in-host-127\.0\.0\.1$'
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml

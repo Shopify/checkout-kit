@@ -4,6 +4,32 @@ import "./register";
 import { ShopifyUniversalCheckout } from "./shopify-universal-checkout";
 
 describe("ShopifyUniversalCheckout.register", () => {
+  it("applies properties a page set before the element was defined", () => {
+    // Set while the tag is still unknown, so they land on the element itself.
+    const early = document.createElement("early-universal-checkout") as unknown as Record<
+      string,
+      unknown
+    >;
+    early.src = "https://example.myshopify.com/checkouts/cn/early";
+    early.target = "popup";
+    early.logLevel = "debug";
+    early.telemetry = false;
+    document.body.append(early as unknown as HTMLElement);
+
+    ShopifyUniversalCheckout.register("early-universal-checkout");
+
+    const element = early as unknown as ShopifyUniversalCheckout;
+    expect(element).toBeInstanceOf(ShopifyUniversalCheckout);
+    expect(element.src).toBe("https://example.myshopify.com/checkouts/cn/early");
+    expect(element.getAttribute("src")).toBe("https://example.myshopify.com/checkouts/cn/early");
+    expect(element.target).toBe("popup");
+    expect(element.logLevel).toBe("debug");
+    expect(element.telemetry).toBe(false);
+    for (const name of ["src", "target", "logLevel", "telemetry"])
+      expect(Object.hasOwn(early, name)).toBe(false);
+    element.remove();
+  });
+
   it("registers the class itself as <shopify-universal-checkout> from the component entry", () => {
     expect(customElements.get("shopify-universal-checkout")).toBe(ShopifyUniversalCheckout);
     expect(document.createElement("shopify-universal-checkout")).toBeInstanceOf(

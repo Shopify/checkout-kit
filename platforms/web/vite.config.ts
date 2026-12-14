@@ -10,10 +10,13 @@ import packageJson from './package.json' with {type: 'json'};
 const root = fileURLToPath(new URL('.', import.meta.url));
 const fromRoot = (...parts: string[]) => resolve(root, ...parts);
 
+import {experimentDefines} from './scripts/experiments';
+
 export default defineConfig(({mode}) => ({
     // Generated declarations must not go through the JS transform.
     oxc: {exclude: [/\.js$/, /\.d\.[cm]?ts$/]},
     define: {
+      ...experimentDefines(),
       CHECKOUT_KIT_PACKAGE_VERSION: JSON.stringify(packageJson.version),
       // `pnpm dev` (`--mode watch`) is an internal build: it logs telemetry to the console, or
       // reports when the person who starts it sets VITE_CK_TELEMETRY=production. Release builds
@@ -54,6 +57,7 @@ export default defineConfig(({mode}) => ({
         // Zero runtime dependencies — bundle the npm entries and their dependencies.
         external: [],
         output: {
+          sourcemapExcludeSources: true,
           chunkFileNames: 'chunks/[name].js',
           minify: {
             compress: true,
@@ -82,10 +86,13 @@ export default defineConfig(({mode}) => ({
       setupFiles: ['./vitest.setup.ts'],
       include: ['src/**/*.test.ts', 'components/*/src/**/*.test.ts', 'internal/**/src/**/*.test.ts', 'sample/**/*.test.ts', 'scripts/**/*.test.ts'],
       // Package tests run against the build via pnpm verify.
-      exclude: ['**/node_modules/**', 'scripts/*package.test.ts'],
+      // The accelerated checkout buttons run as their own project, with their own setup.
+      exclude: ['**/node_modules/**', 'scripts/*package.test.ts', 'components/shopify-accelerated-checkout-buttons/**'],
       projects: [
         {extends: true, test: {name: 'web'}},
+        './vitest.experiments.config.ts',
         './internal/telemetry/vitest.config.ts',
+        './components/shopify-accelerated-checkout-buttons/vite.config.ts',
       ],
       coverage: {
         provider: 'v8',

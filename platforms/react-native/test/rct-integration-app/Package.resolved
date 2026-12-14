@@ -1,0 +1,14 @@
+{
+  "pins": [
+    {
+      "identity": "checkout-kit",
+      "kind": "remoteSourceControl",
+      "location": "https://github.com/Shopify/checkout-kit",
+      "state": {
+        "revision": "b407efb334fbb2ff0520342de0e514f9f9bbce2e",
+        "version": "4.2.0"
+      }
+    }
+  ],
+  "version": 3
+}

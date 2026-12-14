@@ -1,0 +1,22 @@
+appId: ${E2E_APP_ID}
+name: The platform's own gesture closes the stand-in checkout
+tags:
+  - checkout-lifecycle
+  - full
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+# A swipe down on iOS, the back button on Android.
+- runFlow: ../../flows/checkout/close-with-gesture.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "1"

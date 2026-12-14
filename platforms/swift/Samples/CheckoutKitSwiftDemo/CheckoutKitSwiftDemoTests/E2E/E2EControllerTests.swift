@@ -93,6 +93,34 @@ class E2EControllerTests: XCTestCase {
         XCTAssertEqual(target.calls, ["presentCheckout(https://localhost:9001/checkout?scenario=start)"])
     }
 
+    func testPreloadsTheStandInCheckout() async {
+        let target = E2ECommandTargetSpy()
+
+        await handle("/preloadStandIn?cart=second", target)
+
+        XCTAssertEqual(target.calls, ["preloadCheckout(https://localhost:8456/checkout?scenario=ready&cart=second)"])
+    }
+
+    func testClearsThePreloadAndTurnsPreloadingOff() async {
+        let target = E2ECommandTargetSpy()
+
+        await handle("/clearPreload", target)
+        await handle("/preloading?enabled=false", target)
+
+        XCTAssertEqual(target.calls, ["clearPreload", "setPreloadingEnabled(false)"])
+    }
+
+    func testConfiguresTheKitBeforeItPresentsTheStandInCheckout() async {
+        let target = E2ECommandTargetSpy()
+
+        await handle("/standIn?appearance=storefront&title=Sheet&allowedOrigins=https://example.test", target)
+
+        XCTAssertEqual(target.calls, [
+            "configureCheckout(storefront, Sheet, https://example.test)",
+            "presentCheckout(https://localhost:8456/checkout?scenario=ready)"
+        ])
+    }
+
     func testSerializesConcurrentHandleCallsSoTheSecondDoesNotStartUntilTheFirstFinishes() async {
         let target = E2ECommandTargetSpy()
         let controller = E2EController(target: target)
@@ -180,8 +208,26 @@ private class E2ECommandTargetSpy: E2ECommandTarget {
         calls.append("showCart")
     }
 
+    func configureCheckout(_ settings: E2EControlLink.CheckoutSettings) async {
+        let values = [settings.appearance?.rawValue, settings.title, settings.allowedOrigins?.joined(separator: " ")]
+
+        calls.append("configureCheckout(\(values.map { $0 ?? "nil" }.joined(separator: ", ")))")
+    }
+
     func presentCheckout(url: URL) async {
         calls.append("presentCheckout(\(url.absoluteString))")
+    }
+
+    func preloadCheckout(url: URL) async {
+        calls.append("preloadCheckout(\(url.absoluteString))")
+    }
+
+    func clearPreload() async {
+        calls.append("clearPreload")
+    }
+
+    func setPreloadingEnabled(_ enabled: Bool) async {
+        calls.append("setPreloadingEnabled(\(enabled))")
     }
 
     func report(failure message: String) async {

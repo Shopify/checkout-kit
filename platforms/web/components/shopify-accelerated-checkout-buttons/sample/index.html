@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Checkout Kit Accelerated Checkout Lab</title>
+    <link rel="stylesheet" href="./wallets.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>Checkout Kit</h1>
+        <p class="subtitle">Web Component Playground</p>
+      </div>
+    </header>
+
+    <div class="fixture-notice" role="note">
+      <strong>Fixture mode</strong>
+      No provider SDK, payment, or keyed cart identifier is used on this page.
+    </div>
+
+    <main class="lab-layout">
+      <aside class="panel controls-panel" aria-labelledby="controls-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="step">01</p>
+            <h2 id="controls-heading">Configuration</h2>
+          </div>
+          <button id="reset-lab" type="button" class="text-button">Reset</button>
+        </div>
+
+        <form id="wallet-lab-form">
+          <fieldset>
+            <legend>Mode</legend>
+            <label class="choice-card">
+              <input type="radio" name="flow" value="product" checked />
+              <span
+                ><strong>Buy now</strong
+                ><small>Variant with activation-time onCartRequest</small></span
+              >
+            </label>
+            <label class="choice-card">
+              <input type="radio" name="flow" value="cart" />
+              <span
+                ><strong>Existing cart</strong
+                ><small>Opaque property-only cart reference</small></span
+              >
+            </label>
+          </fieldset>
+
+          <fieldset class="field-grid">
+            <legend>Merchant inputs</legend>
+            <label>
+              <span>Store domain</span>
+              <input
+                id="store-domain"
+                type="text"
+                value="fixture.myshopify.com"
+                placeholder="your-store.myshopify.com"
+                inputmode="url"
+                autocomplete="off"
+              />
+            </label>
+            <label>
+              <span>Country</span>
+              <select id="country">
+                <option value="CA">Canada</option>
+                <option value="US">United States</option>
+                <option value="GB">United Kingdom</option>
+              </select>
+            </label>
+            <label>
+              <span>Language</span>
+              <select id="language">
+                <option value="EN">EN</option>
+                <option value="FR">FR</option>
+                <option value="ES">ES</option>
+              </select>
+            </label>
+            <label>
+              <span>Layout</span>
+              <select id="layout">
+                <option value="horizontal">Horizontal</option>
+                <option value="vertical">Vertical</option>
+              </select>
+            </label>
+            <label>
+              <span>Wallet count (empty = every wallet)</span>
+              <input id="wallet-count" type="number" step="1" placeholder="every wallet" />
+            </label>
+            <label>
+              <span>Variant</span>
+              <select id="variant">
+                <option value="gid://shopify/ProductVariant/1">Travel wallet: Black</option>
+                <option value="gid://shopify/ProductVariant/2">Travel wallet: Tan</option>
+                <option value="gid://shopify/ProductVariant/3">Travel wallet: Navy</option>
+                <option value="gid://shopify/ProductVariant/99">
+                  Another product: Passport cover
+                </option>
+              </select>
+            </label>
+            <label class="checkbox-row">
+              <input id="selling-plan" type="checkbox" />
+              <span
+                >Selling plan (Buy now: selected; cart: in the cart, applied on cartUpdated())</span
+              >
+            </label>
+            <label class="checkbox-row">
+              <input id="hide-more-payment-options" type="checkbox" />
+              <span>Hide More payment options</span>
+            </label>
+          </fieldset>
+
+          <fieldset class="field-grid">
+            <legend>Styling</legend>
+            <label>
+              <span>Theme (CSS custom properties)</span>
+              <select id="theme">
+                <option value="default">Default (no overrides)</option>
+                <option value="neon">Neon: pink pill, fast blink</option>
+                <option value="brutalist">Brutalist: black, square, hard blink</option>
+                <option value="pastel">Pastel: mint, small, slow breathe</option>
+              </select>
+            </label>
+            <label>
+              <span>Border radius override</span>
+              <input
+                id="border-radius"
+                type="text"
+                placeholder="theme default (e.g. 9999px, 50%)"
+                autocomplete="off"
+              />
+            </label>
+          </fieldset>
+
+          <fieldset class="field-grid">
+            <legend>Adapter scenario</legend>
+            <label>
+              <span>Adapter behavior</span>
+              <select id="scenario">
+                <option value="ready">Three wallets ready</option>
+                <option value="all-ready">All 6 fixture wallets ready</option>
+                <option value="partial">Partial provider failure</option>
+                <option value="slow-ready">Hold loading until released</option>
+                <option value="slow-after-bootstrap">Hold after bootstrap</option>
+                <option value="device-ineligible">
+                  Some wallets not on this device (paint, then hold)
+                </option>
+                <option value="no-wallet">No eligible wallet</option>
+                <option value="setup-error">Fail during initialization</option>
+                <option value="render-failed">Every wallet fails to render</option>
+                <option value="cart-refresh-error" data-cart-only>
+                  Ready, then fail cart refresh
+                </option>
+                <option value="cart-refresh-hold" data-cart-only>
+                  Ready, then hold each cart refresh until released
+                </option>
+                <option value="consent-missing">Ready, but no consent copy (fail-safe)</option>
+                <option value="managed-markets">Managed Markets buyer</option>
+                <option value="managed-markets-unreadable">
+                  Managed Markets notice unreadable (fail-safe)
+                </option>
+              </select>
+            </label>
+            <label>
+              <span>Adapter delay</span>
+              <select id="adapter-delay">
+                <option value="0">None</option>
+                <option value="400" selected>400 ms</option>
+                <option value="1200">1.2 seconds</option>
+                <option value="3000">3 seconds</option>
+              </select>
+            </label>
+            <label>
+              <span>Activation result</span>
+              <select id="activation">
+                <option value="complete">Complete without payment</option>
+                <option value="out-of-stock">Out of stock</option>
+                <option value="merchant-validation">Merchant validation rejects the cart</option>
+                <option value="gift-card-recipient">Invalid gift card recipient</option>
+                <option value="generic-error">Generic wallet or checkout error</option>
+                <option value="wallet-ineligible">Wallet can't be used for these items</option>
+                <option value="no-message">Error without a message</option>
+              </select>
+            </label>
+          </fieldset>
+        </form>
+
+        <details class="configuration-preview" open>
+          <summary>Generated configuration</summary>
+          <pre id="configuration-preview"></pre>
+        </details>
+      </aside>
+
+      <section class="panel preview-panel" aria-labelledby="preview-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="step">02</p>
+            <h2 id="preview-heading">Storefront preview</h2>
+          </div>
+          <span id="availability-badge" class="state-badge" data-state="loading">loading</span>
+        </div>
+
+        <article class="product-card">
+          <div class="product-image" aria-hidden="true">
+            <span>CK</span>
+          </div>
+          <div class="product-copy">
+            <p class="product-kicker">Fixture product</p>
+            <h3>Checkout Kit travel wallet</h3>
+            <p id="flow-description">
+              Buy now creates a fixture cart only after wallet activation.
+            </p>
+            <div class="product-meta">
+              <span>CAD $48.00</span>
+              <span>Available</span>
+            </div>
+          </div>
+        </article>
+
+        <section class="wallet-surface" aria-labelledby="surface-heading">
+          <div class="surface-heading">
+            <div>
+              <p class="product-kicker">Public merchant surface</p>
+              <h3 id="surface-heading">Accelerated checkout</h3>
+            </div>
+            <code>&lt;shopify-accelerated-checkout-buttons&gt;</code>
+          </div>
+          <div id="wallet-element-mount"></div>
+          <div id="second-element-mount"></div>
+          <p id="surface-help" class="surface-help" role="status">
+            The adapter is resolving wallet availability.
+          </p>
+        </section>
+
+        <div class="action-grid" aria-label="Lifecycle actions">
+          <button id="release-loading" type="button" disabled>Release held loading</button>
+          <button id="notify-cart" type="button">Send cartUpdated()</button>
+          <button id="burst-cart" type="button">Burst cartUpdated() ×5</button>
+          <button id="remount-element" type="button">Disconnect / remount</button>
+          <button id="invalid-config" type="button">Send invalid configure()</button>
+          <button id="invalid-attributes" type="button">Set invalid attributes ×3</button>
+          <button id="second-element" type="button">Mount a second element (cart)</button>
+        </div>
+      </section>
+
+      <aside class="panel inspector-panel" aria-labelledby="inspector-heading">
+        <div class="panel-heading">
+          <div>
+            <p class="step">03</p>
+            <h2 id="inspector-heading">Runtime inspector</h2>
+          </div>
+          <button id="clear-events" type="button" class="text-button">Clear</button>
+        </div>
+
+        <dl class="state-list">
+          <div>
+            <dt>availability</dt>
+            <dd id="state-availability">loading</dd>
+          </div>
+          <div>
+            <dt>last error</dt>
+            <dd id="state-error">none</dd>
+          </div>
+          <div>
+            <dt>flow</dt>
+            <dd id="state-flow">product</dd>
+          </div>
+          <div>
+            <dt>scenario</dt>
+            <dd id="state-scenario">Three wallets ready</dd>
+          </div>
+        </dl>
+
+        <div class="event-heading">
+          <h3>Timeline</h3>
+          <span id="event-count">0 entries</span>
+        </div>
+        <div
+          id="timeline-filters"
+          class="timeline-filters"
+          role="group"
+          aria-label="Filter the timeline"
+        >
+          <button type="button" data-filter="all" aria-pressed="true">All <span></span></button>
+          <button type="button" data-filter="action" aria-pressed="false">
+            Actions <span></span>
+          </button>
+          <button type="button" data-filter="adapter" aria-pressed="false">
+            Adapter <span></span>
+          </button>
+          <button type="button" data-filter="event" aria-pressed="false">
+            Events <span></span>
+          </button>
+          <button type="button" data-filter="wallet" aria-pressed="false">
+            Wallet <span></span>
+          </button>
+          <button type="button" data-filter="telemetry" aria-pressed="false">
+            Telemetry <span></span>
+          </button>
+        </div>
+        <p id="telemetry-shared" class="telemetry-shared" hidden></p>
+        <ol id="event-log" class="event-log"></ol>
+        <p id="event-filter-empty" class="empty-events" hidden></p>
+        <p id="event-empty" class="empty-events">
+          Actions, adapter activity, events, wallet activity, and telemetry appear here, newest
+          first. In local mode, Kit's telemetry client exports every second, to this timeline and
+          the console, and nothing leaves this page. With
+          <code>VITE_CK_TELEMETRY=production</code>, successful exports appear at the normal
+          interval (roughly one minute), and the console stays quiet. Telemetry rows show when each
+          report was recorded.
+        </p>
+      </aside>
+    </main>
+
+    <script type="module" src="./wallets-lab.ts"></script>
+  </body>
+</html>

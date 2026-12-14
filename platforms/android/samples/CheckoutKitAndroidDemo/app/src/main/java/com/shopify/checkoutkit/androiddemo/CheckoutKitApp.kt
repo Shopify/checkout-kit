@@ -52,7 +52,11 @@ import com.shopify.checkoutkit.androiddemo.common.navigation.BottomAppBarWithNav
 import com.shopify.checkoutkit.androiddemo.common.navigation.CheckoutKitNavHost
 import com.shopify.checkoutkit.androiddemo.common.navigation.Screen
 import com.shopify.checkoutkit.androiddemo.common.ui.theme.CheckoutKitSampleTheme
+import com.shopify.checkoutkit.androiddemo.e2e.CheckoutDismissalMarkerView
+import com.shopify.checkoutkit.androiddemo.e2e.CheckoutEventMarkers
+import com.shopify.checkoutkit.androiddemo.e2e.CheckoutPresentCallMarkerView
 import com.shopify.checkoutkit.androiddemo.e2e.E2ENavigationEffect
+import com.shopify.checkoutkit.androiddemo.e2e.StandInPreloadMarkerView
 import com.shopify.checkoutkit.androiddemo.logs.LogsViewModel
 import com.shopify.checkoutkit.androiddemo.settings.SettingsUiState
 import com.shopify.checkoutkit.androiddemo.settings.SettingsViewModel
@@ -195,6 +199,10 @@ fun CheckoutKitAppRoot(
                 }
             }
 
+            StandInPreloadMarkerView()
+            CheckoutDismissalMarkerView()
+            CheckoutPresentCallMarkerView()
+
             // Keep app-owned checkout above navigation so completion can navigate behind its thank-you page.
             presentedCheckoutUrl?.let { checkoutUrl ->
                 AppOwnedCheckoutSheet(
@@ -206,6 +214,8 @@ fun CheckoutKitAppRoot(
                     onDismiss = { presentedCheckoutUrl = null },
                 )
             }
+
+            CheckoutEventMarkers()
         }
     }
 }

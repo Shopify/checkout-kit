@@ -48,6 +48,7 @@ import type { UniversalCheckoutFailure } from "./universal.types";
 import {
   HTMLElementBase,
   registerCustomElement,
+  upgradeProperties,
 } from "@shopify/checkout-kit-core/checkout/custom-element";
 import { CK_VERSION } from "@shopify/checkout-kit-core/checkout/version";
 
@@ -56,6 +57,15 @@ declare global {
     "shopify-universal-checkout": ShopifyUniversalCheckout;
   }
 }
+
+// Properties a page set before the element was defined. `src` goes last, after the inputs
+// that shape how it opens.
+const UPGRADED_PROPERTIES: ReadonlyArray<keyof ShopifyUniversalCheckout & string> = [
+  "target",
+  "logLevel",
+  "telemetry",
+  "src",
+];
 
 /**
  * A Universal Checkout element. Checkout Kit answers the batched `ec.ready`
@@ -111,7 +121,9 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
 
   constructor() {
     super();
-    attachCheckoutShadow(this);
+    attachCheckoutShadow(this, this.#logger);
+    // After construction, so a subclass's fields exist when its setters run.
+    queueMicrotask(() => upgradeProperties(this, UPGRADED_PROPERTIES));
   }
 
   #session?: UniversalCheckoutSession;
@@ -164,7 +176,8 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
     setCheckoutTelemetry(this, value);
   }
 
-  onMessageRejected?: (detail: MessageRejectedDetail) => void;
+  // `declare`: a class field would replace a value set before the element was defined.
+  declare onMessageRejected?: (detail: MessageRejectedDetail) => void;
 
   open(): void {
     if (this.#dispatchingBlocked) {
@@ -309,6 +322,8 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
   }
 
   connectedCallback(): void {
+    // Also here, so an upgrade applies them before page code can use the element.
+    upgradeProperties(this, UPGRADED_PROPERTIES);
     this.#recorder?.start();
     updateCheckoutTargetClass(this, this.target);
     this.#initCheckoutProtocol();

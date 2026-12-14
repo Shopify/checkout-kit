@@ -149,9 +149,9 @@ to prepare your app. Its other native libraries must also provide SwiftPM
 support or be scaffolded as described there. CocoaPods remains the default
 iOS integration.
 
-The [iOS sample](./CONTRIBUTING.md#swift-package-manager-sample) uses SwiftPM
-and XcodeGen. CocoaPods remains supported by the published library and its
-native unit-test harness.
+The [iOS sample](./CONTRIBUTING.md#swift-package-manager-sample) and native
+unit-test harness use SwiftPM and XcodeGen. CocoaPods remains supported by the
+published library.
 
 ## Basic Usage
 

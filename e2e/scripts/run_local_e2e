@@ -11,6 +11,8 @@ source "$REPO_ROOT/platforms/react-native/scripts/metro_port"
 source "$REPO_ROOT/scripts/lib/device_option"
 # shellcheck source=stand_in_checkout
 source "$REPO_ROOT/e2e/scripts/stand_in_checkout"
+# shellcheck source=bitrise_ci_helpers
+source "$REPO_ROOT/e2e/scripts/bitrise_ci_helpers"  # e2e_prepare_ios_keyboard, as Bitrise runs it
 
 usage() {
   if [ -n "${DEV_COMMAND:-}" ]; then
@@ -664,6 +666,9 @@ main() {
   trap cleanup EXIT
 
   resolve_device
+  if [ "$PLATFORM" = ios ]; then
+    E2E_DEVICE_ID="$DEVICE_ID" e2e_prepare_ios_keyboard
+  fi
   # Before the build: on Android it restarts adbd as root, which drops Metro's adb reverse.
   if selected_tests_use_stand_in; then
     stand_in_start "$PLATFORM" "$DEVICE_ID"

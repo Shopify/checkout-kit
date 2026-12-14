@@ -1,0 +1,9 @@
+appId: ${E2E_APP_ID}
+---
+# Each sample counts the calls that the control link makes to the kit's present, and shows the
+# count as checkout-present-calls-<count>. Set E2E_PRESENT_CALLS to the count the test expects.
+# Read it after checkout closes, because an open checkout can cover the marker.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-present-calls-${E2E_PRESENT_CALLS}"
+    timeout: 10000

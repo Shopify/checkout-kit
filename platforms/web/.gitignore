@@ -7,6 +7,7 @@ dist/
 dist-cdn/
 sample/dist/
 sample/dist-cdn/
+sample/dist-experimental/
 build/
 coverage/
 custom-elements.json

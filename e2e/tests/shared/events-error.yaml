@@ -1,0 +1,31 @@
+appId: ${E2E_APP_ID}
+name: A checkout error reaches the app's failure handler and closes checkout, and checkout opens normally afterwards
+tags:
+  - events
+  - smoke
+  - stand-in
+  - swift-kotlin-only
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start
+- extendedWaitUntil:
+    visible: "^stand-in-sent-ec.start$"
+    timeout: 30000
+# The error comes from the page's button rather than the scenario, because the kit closes
+# checkout as soon as it handles the error, before a flow could see the page.
+- tapOn: "^stand-in-error$"
+# Every ec.error is terminal, so the kit closes checkout by itself.
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-fail:invalid_cart:1"
+    timeout: 10000
+# Checkout opens normally again, and the kit loads the page anew.
+- runFlow:
+    file: ../../flows/stand-in/present-and-close.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+      E2E_STAND_IN_LOADED_BY: present

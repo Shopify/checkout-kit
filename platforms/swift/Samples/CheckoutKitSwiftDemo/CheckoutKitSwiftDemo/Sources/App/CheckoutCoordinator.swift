@@ -18,9 +18,9 @@ class CheckoutCoordinator: UIViewController {
 
     public static var shared: CheckoutCoordinator?
 
-    public func present(checkout url: URL) {
+    public func present(checkout url: URL, delegate: CheckoutDelegate? = nil) {
         if let rootViewController = window?.topMostViewController() {
-            ShopifyCheckout.present(checkout: url, from: rootViewController, delegate: checkoutDelegate)
+            ShopifyCheckout.present(checkout: url, from: rootViewController, delegate: delegate ?? checkoutDelegate)
             root = rootViewController
         }
     }

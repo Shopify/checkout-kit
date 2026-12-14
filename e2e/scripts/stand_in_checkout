@@ -127,7 +127,8 @@ stand_in_start() {
   esac
 
   node "$script_dir/../stand-in/server.mjs" "$E2E_STAND_IN_PORT" \
-    "$STAND_IN_DIR/server.pem" "$STAND_IN_DIR/server.key" >"$STAND_IN_DIR/server.log" 2>&1 &
+    "$STAND_IN_DIR/server.pem" "$STAND_IN_DIR/server.key" "$platform" "$device" \
+    >"$STAND_IN_DIR/server.log" 2>&1 &
   STAND_IN_PID="$!"
 
   stand_in_wait_until_serving "https://localhost:$E2E_STAND_IN_PORT" || return 1

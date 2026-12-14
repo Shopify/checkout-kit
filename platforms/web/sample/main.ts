@@ -1,4 +1,7 @@
 import type { ShopifyCheckout } from "@shopify/checkout-kit";
+import { installInlinePreview } from "./experiments/inline";
+
+declare const __CHECKOUT_EXPERIMENT_INLINE__: boolean;
 
 import { normalizeQuantity, normalizeStorefrontDomain, upsertCartLine } from "./cart";
 import { createColumnResizer } from "./column-resizer";
@@ -31,6 +34,9 @@ refs.checkoutKitProvenance.textContent = checkoutKitProvenance;
 
 const checkout = document.createElement("shopify-checkout") as ShopifyCheckout;
 document.body.append(checkout);
+if (__CHECKOUT_EXPERIMENT_INLINE__ && refs.manualWorkspace.parentElement) {
+  installInlinePreview(refs.checkoutTarget, checkout, refs.manualWorkspace.parentElement);
+}
 
 const persisted = loadPersistedSettings();
 hydrateSettingsForm(persisted);
@@ -93,7 +99,9 @@ function hydrateSettingsForm(settings: PersistedSettings): void {
   if (modeInput) modeInput.checked = true;
 
   refs.storefrontInput.value = settings.storefrontDomain;
-  if (settings.target) refs.checkoutTarget.value = settings.target;
+  if (Array.from(refs.checkoutTarget.options).some((option) => option.value === settings.target)) {
+    refs.checkoutTarget.value = settings.target;
+  }
   if (settings.appearance) refs.checkoutAppearance.value = settings.appearance;
   refs.checkoutLogLevel.value = settings.logLevel;
 }
@@ -122,6 +130,10 @@ function updateCartLine(variantId: string, quantity: unknown): void {
 
 function openCheckout(): void {
   checkout.open();
+  if (__CHECKOUT_EXPERIMENT_INLINE__ && checkout.target === "inline" && !checkout.error) {
+    checkout.scrollIntoView({ block: "start", inline: "nearest" });
+    checkout.focus();
+  }
 }
 
 function recordEvent(event: Event): void {
@@ -165,6 +177,7 @@ function attachListeners(): void {
   });
   refs.form.addEventListener("input", captureSettings);
   refs.form.addEventListener("change", (event) => {
+    if (event.target === refs.storefrontInput) return;
     captureSettings();
 
     const target = event.target;

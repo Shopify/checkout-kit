@@ -117,8 +117,8 @@ module BitriseAuth
   end
 
   def write_keychain(service, account, token, trusted_app: nil)
-    args = ["security", "add-generic-password", "-U", "-s", service, "-a", account, "-w", token]
+    args = ["add-generic-password", "-U", "-s", service, "-a", account, "-w", token]
     args += ["-T", trusted_app] if trusted_app
-    system(*args, out: File::NULL, err: File::NULL)
+    system("security", *args, out: File::NULL, err: File::NULL)
   end
 end

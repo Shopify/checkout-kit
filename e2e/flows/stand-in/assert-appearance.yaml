@@ -1,0 +1,25 @@
+appId: ${E2E_APP_ID}
+---
+# Presents the stand-in checkout in the running app with the kit's appearance set to
+# E2E_APPEARANCE, and checks what reached the page: E2E_COLOR_SCHEME as ec_color_scheme and
+# E2E_BRANDING as ck_branding. On iOS the kit also gives its web view the colour scheme, which
+# the page reports. Set E2E_PREFERS_COLOR_SCHEME to check it, for an appearance that does not
+# follow the device.
+- runFlow:
+    file: present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+      E2E_STAND_IN_PARAMS: "&appearance=${E2E_APPEARANCE}"
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- assertVisible: "^stand-in-color-scheme-${E2E_COLOR_SCHEME}$"
+- assertVisible: "^stand-in-branding-${E2E_BRANDING}$"
+- runFlow:
+    when:
+      platform: iOS
+      true: ${typeof E2E_PREFERS_COLOR_SCHEME !== 'undefined'}
+    commands:
+      - assertVisible: "^stand-in-prefers-color-scheme-${E2E_PREFERS_COLOR_SCHEME}$"
+- runFlow: ../checkout/close.yaml
+- runFlow: ../checkout/assert-dismissed.yaml

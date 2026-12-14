@@ -1,4 +1,4 @@
-@testable import RNShopifyCheckoutKit
+@testable import CheckoutKitReactNativeSwift
 import XCTest
 
 extension RCTShopifyCheckoutKit {

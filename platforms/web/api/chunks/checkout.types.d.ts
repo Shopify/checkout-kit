@@ -993,7 +993,7 @@ interface Checkout {
   [key: string]: unknown;
 }
 /** Stable checkout error reasons applications can use to choose recovery. */
-type CheckoutErrorCode = "unsupported_browser" | "sdk_error" | "storefront_password_required" | "customer_account_required" | "cart_expired" | "cart_completed" | "invalid_cart" | "unknown";
+type CheckoutErrorCode = "unsupported_browser" | "sdk_error" | "storefront_password_required" | "customer_account_required" | "cart_expired" | "cart_completed" | "invalid_cart" | "embedded_checkout_unavailable" | "unknown";
 /** A checkout error with a stable reason and a diagnostic description. */
 interface CheckoutError {
   code: CheckoutErrorCode;

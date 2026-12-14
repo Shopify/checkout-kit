@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
-require "bundler"
 require "yaml"
 require_relative "../lib/ios_ci_run_plan"
 
@@ -9,15 +8,10 @@ class IOSCIMigrationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONFIG_PATH = File.join(ROOT, "e2e/config/ios_ci.yml")
   CHECKS = {
-    "Swift lint" => ["./Scripts/lint check --verbose --skip-pod", [
+    "Swift lint" => ["./Scripts/lint check --verbose", [
       "platforms/swift/Sources/ShopifyCheckoutKit/Checkout.swift",
       ".swiftlint.yml",
       "scripts/swift_mint",
-      ".github/workflows/swift-lint.yml"
-    ]],
-    "CocoaPods validation" => ["bundle exec pod lib lint ShopifyCheckoutKit.podspec --allow-warnings", [
-      "ShopifyCheckoutKit.podspec",
-      "platforms/swift/Gemfile.lock",
       ".github/workflows/swift-lint.yml"
     ]],
     "React Native Swift lint" => ["./scripts/lint_swift check", [
@@ -104,23 +98,14 @@ class IOSCIMigrationTest < Minitest::Test
   end
 
   def test_each_migrated_check_has_an_independently_selected_workflow
-    expected = %w[swift-lint swift-podspec react-native-swift-lint swift-api protocol-compat]
+    expected = %w[swift-lint react-native-swift-lint swift-api protocol-compat]
     assert_empty expected - IOSCIRunPlan.load(CONFIG_PATH).job_ids
-    assert_equal 9, IOSCIRunPlan.load(CONFIG_PATH).job_ids.length
+    assert_equal 8, IOSCIRunPlan.load(CONFIG_PATH).job_ids.length
     expected.each do |id|
       workflow = ci_workflows.fetch("ci-ios-#{id}")
       assert_equal ["ci-ios-plan"], workflow.fetch("depends_on")
       assert_equal '{{ enveq "CI_IOS_' + id.upcase.tr("-", "_") + '" "true" }}', workflow.dig("run_if", "expression")
     end
-  end
-
-  def test_frozen_cocoapods_bundle_supports_changing_stack_platforms
-    lockfile = Bundler::LockfileParser.new(File.read(File.join(ROOT, "platforms/swift/Gemfile.lock")))
-    assert_includes lockfile.platforms.map(&:to_s), "ruby"
-
-    environment = pipeline.fetch("workflows").fetch("ci-ios-swift-podspec").fetch("envs").reduce({}, :merge)
-    assert_equal "true", environment.fetch("BUNDLE_FROZEN")
-    assert_equal "true", environment.fetch("BUNDLE_FORCE_RUBY_PLATFORM")
   end
 
   def test_javascript_and_android_changes_skip_react_native_swift_lint

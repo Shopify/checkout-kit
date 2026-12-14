@@ -13,6 +13,19 @@ const CART_PARAMETERS = [
   'buyerIdentityMode',
 ];
 const SIGN_IN_PARAMETERS = ['email'];
+const STAND_IN_PARAMETERS = ['scenario', 'port', 'cart', 'preloadStatus'];
+const CLOSE_PARAMETERS: string[] = [];
+const CLEAR_PRELOAD_PARAMETERS: string[] = [];
+const PRELOADING_PARAMETERS = ['enabled'];
+// The scenario and cart go into the stand-in URL unencoded, so they keep to URL-safe names.
+const STAND_IN_SCENARIO = /^[A-Za-z0-9,_-]+$/;
+const STAND_IN_CART = /^[A-Za-z0-9_-]+$/;
+const MIN_STAND_IN_PORT = 1024;
+const MAX_STAND_IN_PORT = 65535;
+const MIN_PRELOAD_STATUS = 400;
+const MAX_PRELOAD_STATUS = 599;
+const DEFAULT_STAND_IN_SCENARIO = 'ready';
+const DEFAULT_STAND_IN_PORT = 8456;
 
 export type E2EResetCommand = {
   command: 'reset';
@@ -31,10 +44,75 @@ export type E2ESignInCommand = {
   email?: string;
 };
 
+/** The stand-in checkout page that the E2E runner serves on this machine. */
+export type E2EStandInPage = {
+  scenario: string;
+  port: number;
+  /**
+   * Stands for the cart the checkout belongs to: a different value is a different checkout URL,
+   * as a changed cart is.
+   */
+  cart?: string;
+  /** The HTTP status the stand-in answers a preload request for this URL with. */
+  preloadStatus?: number;
+};
+
+/** Presents the stand-in checkout. */
+export type E2EStandInCommand = {command: 'standIn'} & E2EStandInPage;
+
+/** Passes the URL that `standIn` presents for the same parameters to the kit's preload. */
+export type E2EPreloadStandInCommand = {
+  command: 'preloadStandIn';
+} & E2EStandInPage;
+
+/** Calls the kit's `clearPreload`. */
+export type E2EClearPreloadCommand = {
+  command: 'clearPreload';
+};
+
+/** Turns the sample's own preloading setting on or off, as its settings screen does. */
+export type E2EPreloadingCommand = {
+  command: 'preloading';
+  enabled: boolean;
+};
+
+/** Closes the presented checkout from app code, through the kit's `dismiss()`. */
+export type E2ECloseCommand = {
+  command: 'close';
+};
+
 export type E2EControlLink =
   | E2EResetCommand
   | E2ECartCommand
-  | E2ESignInCommand;
+  | E2ESignInCommand
+  | E2EStandInCommand
+  | E2ECloseCommand
+  | E2EPreloadStandInCommand
+  | E2EClearPreloadCommand
+  | E2EPreloadingCommand;
+
+/**
+ * Always loopback: the runner forwards the port to the device, and the link must not be able
+ * to point checkout anywhere else.
+ */
+export function standInURL({
+  scenario,
+  port,
+  cart,
+  preloadStatus,
+}: E2EStandInPage): string {
+  let query = `scenario=${scenario}`;
+
+  if (cart !== undefined) {
+    query += `&cart=${cart}`;
+  }
+
+  if (preloadStatus !== undefined) {
+    query += `&preloadStatus=${preloadStatus}`;
+  }
+
+  return `https://localhost:${port}/checkout?${query}`;
+}
 
 type Parameters = Map<string, string>;
 
@@ -159,6 +237,65 @@ function parseSignIn(parameters: Parameters): E2ESignInCommand {
   return {command: 'signIn', email};
 }
 
+function parseStandInPage(parameters: Parameters): E2EStandInPage {
+  const scenario = parameters.get('scenario') ?? DEFAULT_STAND_IN_SCENARIO;
+  const portParameter = parameters.get('port');
+  const port =
+    portParameter === undefined
+      ? DEFAULT_STAND_IN_PORT
+      : parseNonNegativeInteger(portParameter);
+  const cart = parameters.get('cart');
+  const preloadStatusParameter = parameters.get('preloadStatus');
+
+  if (!STAND_IN_SCENARIO.test(scenario)) {
+    throw new Error('scenario must be comma separated letters, digits, - or _');
+  }
+
+  if (cart !== undefined && !STAND_IN_CART.test(cart)) {
+    throw new Error('cart must be letters, digits, - or _');
+  }
+
+  const preloadStatus =
+    preloadStatusParameter === undefined
+      ? undefined
+      : parseNonNegativeInteger(preloadStatusParameter);
+
+  if (
+    preloadStatusParameter !== undefined &&
+    (preloadStatus === undefined ||
+      preloadStatus < MIN_PRELOAD_STATUS ||
+      preloadStatus > MAX_PRELOAD_STATUS)
+  ) {
+    throw new Error('preloadStatus must be an integer from 400 to 599');
+  }
+
+  if (
+    port === undefined ||
+    port < MIN_STAND_IN_PORT ||
+    port > MAX_STAND_IN_PORT
+  ) {
+    throw new Error('port must be an integer from 1024 to 65535');
+  }
+
+  return {
+    scenario,
+    port,
+    ...(cart === undefined ? {} : {cart}),
+    ...(preloadStatus === undefined ? {} : {preloadStatus}),
+  };
+}
+
+function parsePreloading(parameters: Parameters): E2EPreloadingCommand {
+  switch (parameters.get('enabled')) {
+    case 'true':
+      return {command: 'preloading', enabled: true};
+    case 'false':
+      return {command: 'preloading', enabled: false};
+    default:
+      throw new Error('enabled must be true or false');
+  }
+}
+
 export function parseControlLink(url: string): E2EControlLink | null {
   const separatorIndex = url.indexOf(SCHEME_SEPARATOR);
 
@@ -195,6 +332,34 @@ export function parseControlLink(url: string): E2EControlLink | null {
       rejectUnknownParameters('signIn', parameters, SIGN_IN_PARAMETERS);
 
       return parseSignIn(parameters);
+    case 'standIn':
+      rejectUnknownParameters('standIn', parameters, STAND_IN_PARAMETERS);
+
+      return {command: 'standIn', ...parseStandInPage(parameters)};
+    case 'close':
+      rejectUnknownParameters('close', parameters, CLOSE_PARAMETERS);
+
+      return {command: 'close'};
+    case 'preloadStandIn':
+      rejectUnknownParameters(
+        'preloadStandIn',
+        parameters,
+        STAND_IN_PARAMETERS,
+      );
+
+      return {command: 'preloadStandIn', ...parseStandInPage(parameters)};
+    case 'clearPreload':
+      rejectUnknownParameters(
+        'clearPreload',
+        parameters,
+        CLEAR_PRELOAD_PARAMETERS,
+      );
+
+      return {command: 'clearPreload'};
+    case 'preloading':
+      rejectUnknownParameters('preloading', parameters, PRELOADING_PARAMETERS);
+
+      return parsePreloading(parameters);
     default:
       throw new Error('Unsupported e2e command');
   }

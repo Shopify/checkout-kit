@@ -1,0 +1,49 @@
+appId: ${E2E_APP_ID}
+name: The app closes the stand-in checkout with the kit's dismiss, and checkout opens again
+tags:
+  - checkout-lifecycle
+  - full
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+
+# The close command calls dismiss() from useShopifyCheckout.
+- runFlow:
+    file: ../../flows/app/send-control-link.yaml
+    env:
+      E2E_COMMAND: close
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+
+# The kit calls onDismiss when the buyer closes checkout, not when the app does, so the count
+# stays at zero.
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "0"
+
+# The kit ignores a present while a checkout session is open. So a second checkout opens only
+# when dismiss() ended the first session.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- runFlow:
+    file: ../../flows/checkout/assert-present-call-count.yaml
+    env:
+      E2E_PRESENT_CALLS: "2"
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "1"

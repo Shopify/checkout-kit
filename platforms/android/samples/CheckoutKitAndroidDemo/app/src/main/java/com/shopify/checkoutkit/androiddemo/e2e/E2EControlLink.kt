@@ -15,6 +15,31 @@ enum class E2EBuyerIdentityMode(val parameterValue: String) {
     }
 }
 
+/** The kit's appearances, as the control link names them. */
+enum class E2EAppearance(val parameterValue: String) {
+    LIGHT("light"),
+    DARK("dark"),
+    AUTOMATIC("automatic"),
+    STOREFRONT("storefront"),
+    ;
+
+    companion object {
+        fun from(parameterValue: String) = entries.firstOrNull { it.parameterValue == parameterValue }
+    }
+}
+
+/**
+ * Checkout Kit settings that a stand-in command applies before it presents checkout. A setting that
+ * the link leaves out keeps the app's own value.
+ */
+data class E2ECheckoutSettings(
+    val appearance: E2EAppearance? = null,
+    val title: String? = null,
+    val allowedOrigins: Set<String>? = null,
+) {
+    fun isEmpty() = this == E2ECheckoutSettings()
+}
+
 sealed interface E2EControlLink {
     data object Reset : E2EControlLink
 
@@ -27,16 +52,68 @@ sealed interface E2EControlLink {
 
     data class SignIn(val email: String? = null) : E2EControlLink
 
-    /** Presents the stand-in checkout that the E2E runner serves on this machine. */
-    data class StandIn(val scenario: String = "ready", val port: Int = DEFAULT_PORT) : E2EControlLink {
+    /**
+     * Presents the stand-in checkout that the E2E runner serves on this machine.
+     *
+     * [cart] stands for the cart the checkout belongs to: a different value is a different checkout
+     * URL, as a changed cart is. [preloadStatus] is the HTTP status the stand-in answers a preload
+     * request for this URL with. [status] is the HTTP status the stand-in answers the checkout page
+     * request with, and [badUrl] a checkout URL that the kit must refuse.
+     */
+    data class StandIn(
+        val scenario: String = "ready",
+        val port: Int = DEFAULT_PORT,
+        val cart: String? = null,
+        val preloadStatus: Int? = null,
+        val status: Int? = null,
+        val badUrl: BadUrl? = null,
+        val settings: E2ECheckoutSettings = E2ECheckoutSettings(),
+    ) : E2EControlLink {
+        enum class BadUrl(val parameterValue: String) {
+            INSECURE("insecure"),
+            MALFORMED("malformed"),
+            EMPTY("empty"),
+            ;
+
+            companion object {
+                fun from(parameterValue: String) = entries.firstOrNull { it.parameterValue == parameterValue }
+            }
+        }
+
         // Always loopback: the runner forwards the port to the device, and the link must not be
         // able to point checkout anywhere else.
-        val url: String get() = "https://localhost:$port/checkout?scenario=$scenario"
+        val url: String
+            get() {
+                val query = buildString {
+                    append("scenario=$scenario")
+                    cart?.let { append("&cart=$it") }
+                    preloadStatus?.let { append("&preloadStatus=$it") }
+                    status?.let { append("&status=$it") }
+                }
+                return when (badUrl) {
+                    null -> "https://localhost:$port/checkout?$query"
+                    BadUrl.INSECURE -> "http://localhost:$port/checkout?$query"
+                    // No host.
+                    BadUrl.MALFORMED -> "https:checkout"
+                    BadUrl.EMPTY -> ""
+                }
+            }
 
         companion object {
             const val DEFAULT_PORT = 8456
         }
     }
+
+    /** Preloads the stand-in checkout that [standIn] presents. */
+    data class PreloadStandIn(val standIn: StandIn) : E2EControlLink
+
+    data object ClearPreload : E2EControlLink
+
+    /** Turns the sample's preloading setting on or off. */
+    data class Preloading(val enabled: Boolean) : E2EControlLink
+
+    /** Closes the presented checkout from app code, through the handle the kit returned. */
+    data object Close : E2EControlLink
 
     companion object {
         const val HOST = "e2e"
@@ -47,11 +124,18 @@ sealed interface E2EControlLink {
         private val RESET_PARAMETERS = emptySet<String>()
         private val CART_PARAMETERS = setOf("variantId", "productIndex", "quantity", "buyerIdentityMode")
         private val SIGN_IN_PARAMETERS = setOf("email")
-        private val STAND_IN_PARAMETERS = setOf("scenario", "port")
+        private val STAND_IN_PARAMETERS = setOf("scenario", "port", "cart", "preloadStatus", "status", "badUrl")
 
-        // The scenario goes into the stand-in URL unencoded, so it keeps to URL-safe names.
+        // Only standIn applies settings, so preloadStandIn refuses them rather than ignore them.
+        private val SETTINGS_PARAMETERS = setOf("appearance", "title", "allowedOrigins")
+        private val PRELOADING_PARAMETERS = setOf("enabled")
+        private val CLOSE_PARAMETERS = emptySet<String>()
+
+        // The scenario and cart go into the stand-in URL unencoded, so they keep to URL-safe names.
         private val SCENARIO = Regex("[A-Za-z0-9,_-]+")
+        private val CART = Regex("[A-Za-z0-9_-]+")
         private val PORTS = 1024..65535
+        private val ERROR_STATUSES = 400..599
 
         // Malformed external control links are intentionally treated as non-control links.
         @Suppress("SwallowedException")
@@ -95,9 +179,33 @@ sealed interface E2EControlLink {
                 }
 
                 "standIn" -> {
-                    rejectUnknownParameters("standIn", parameters, STAND_IN_PARAMETERS)
+                    rejectUnknownParameters("standIn", parameters, STAND_IN_PARAMETERS + SETTINGS_PARAMETERS)
 
                     standIn(parameters)
+                }
+
+                "preloadStandIn" -> {
+                    rejectUnknownParameters("preloadStandIn", parameters, STAND_IN_PARAMETERS)
+
+                    PreloadStandIn(standIn(parameters))
+                }
+
+                "clearPreload" -> {
+                    rejectUnknownParameters("clearPreload", parameters, RESET_PARAMETERS)
+
+                    ClearPreload
+                }
+
+                "preloading" -> {
+                    rejectUnknownParameters("preloading", parameters, PRELOADING_PARAMETERS)
+
+                    Preloading(preloadingEnabled(parameters))
+                }
+
+                "close" -> {
+                    rejectUnknownParameters("close", parameters, CLOSE_PARAMETERS)
+
+                    Close
                 }
 
                 else -> throw IllegalArgumentException("Unsupported e2e command")
@@ -169,11 +277,53 @@ sealed interface E2EControlLink {
         private fun standIn(parameters: Map<String, String>): StandIn {
             val scenario = parameters["scenario"] ?: StandIn().scenario
             val port = parameters["port"]?.let { it.toIntOrNull() ?: -1 } ?: StandIn.DEFAULT_PORT
+            val status = parameters["status"]?.let { it.toIntOrNull() ?: -1 }
+            val badUrl = parameters["badUrl"]?.let { StandIn.BadUrl.from(it) }
 
             require(SCENARIO.matches(scenario)) { "scenario must be comma separated letters, digits, - or _" }
             require(port in PORTS) { "port must be an integer from 1024 to 65535" }
+            require(status == null || status in ERROR_STATUSES) { "status must be an integer from 400 to 599" }
+            require(badUrl != null || "badUrl" !in parameters) { "badUrl must be insecure, malformed or empty" }
 
-            return StandIn(scenario = scenario, port = port)
+            val cart = parameters["cart"]
+            require(cart == null || CART.matches(cart)) { "cart must be letters, digits, - or _" }
+
+            val preloadStatus = parameters["preloadStatus"]?.let { it.toIntOrNull() ?: -1 }
+            require(preloadStatus == null || preloadStatus in ERROR_STATUSES) {
+                "preloadStatus must be an integer from 400 to 599"
+            }
+
+            return StandIn(
+                scenario = scenario,
+                port = port,
+                cart = cart,
+                preloadStatus = preloadStatus,
+                status = status,
+                badUrl = badUrl,
+                settings = checkoutSettings(parameters),
+            )
+        }
+
+        private fun checkoutSettings(parameters: Map<String, String>): E2ECheckoutSettings {
+            val appearance = parameters["appearance"]?.let {
+                requireNotNull(E2EAppearance.from(it)) { "appearance must be light, dark, automatic, or storefront" }
+            }
+            val title = parameters["title"]?.also { require(it.isNotEmpty()) { "title must not be blank" } }
+            val allowedOrigins = parameters["allowedOrigins"]?.let { parameter ->
+                val origins = parameter.split(",").map { it.trim() }
+
+                require(origins.none { it.isEmpty() }) { "allowedOrigins must be comma separated origins" }
+
+                origins.toSet()
+            }
+
+            return E2ECheckoutSettings(appearance = appearance, title = title, allowedOrigins = allowedOrigins)
+        }
+
+        private fun preloadingEnabled(parameters: Map<String, String>): Boolean = when (parameters["enabled"]) {
+            "true" -> true
+            "false" -> false
+            else -> throw IllegalArgumentException("enabled must be true or false")
         }
 
         private fun parameters(rawQuery: String?): Map<String, String> {

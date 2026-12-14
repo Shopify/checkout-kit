@@ -20,9 +20,9 @@ def capture(*command)
 end
 
 def fzf_select(lines, prompt:, preview: nil)
-  args = ["fzf", "--prompt", "#{prompt} > ", "--height", "40%", "--reverse", "--delimiter", "\t", "--with-nth", "2.."]
+  args = ["--prompt", "#{prompt} > ", "--height", "40%", "--reverse", "--delimiter", "\t", "--with-nth", "2.."]
   args += ["--preview", preview, "--preview-window", "down,40%"] if preview
-  selection, status = Open3.capture2(*args, stdin_data: lines.join("\n"))
+  selection, status = Open3.capture2("fzf", *args, stdin_data: lines.join("\n"))
   abort_with("Nothing selected.") unless status.success? && !selection.strip.empty?
   selection.strip
 end

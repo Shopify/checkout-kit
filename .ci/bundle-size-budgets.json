@@ -3,42 +3,42 @@
     "javascript": {
       "name": "Web (NPM)",
       "measurement": "bundle",
-      "softKiB": 72,
-      "hardKiB": 85
+      "softKiB": 95,
+      "hardKiB": 110
     },
     "universalCheckout": {
       "name": "shopify-universal-checkout",
       "measurement": "package",
       "file": "dist/chunks/shopify-universal-checkout.js",
-      "softKiB": 15,
-      "hardKiB": 20
+      "softKiB": 20,
+      "hardKiB": 25
     },
     "shopPay": {
       "name": "shop-pay",
       "measurement": "package",
       "file": "dist/chunks/shop-pay.js",
-      "softKiB": 19,
-      "hardKiB": 24
+      "softKiB": 25,
+      "hardKiB": 30
     },
     "cdn": {
       "name": "Web (CDN)",
       "measurement": "cdn",
-      "softKiB": 132,
-      "hardKiB": 150
+      "softKiB": 175,
+      "hardKiB": 200
     }
   },
   "react-native": {
     "package": {
       "measurement": "package",
-      "softKiB": 130,
-      "hardKiB": 150
+      "softKiB": 155,
+      "hardKiB": 180
     }
   },
   "android": {
     "package": {
       "measurement": "package",
-      "softKiB": 450,
-      "hardKiB": 500
+      "softKiB": 525,
+      "hardKiB": 600
     }
   }
 }

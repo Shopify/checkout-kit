@@ -9,9 +9,13 @@ tags:
     - checkout-presentation
     - checkout-completion
     - buyer-identity
+    - events
+    - checkout-lifecycle
+    - preload
   exclude:
     - flaky
     - wip
+    - stand-in
 applications:
   - id: react-native-ios
     target: react-native
@@ -19,6 +23,11 @@ applications:
     app_id: com.shopify.checkoutkit.reactnativedemo
     artifact_env: E2E_REACT_NATIVE_IOS_APP_PATH
     ready_marker: checkout-kit-sample-ready
+    # The React Native sample covers a checkout error, and completion and failure after a
+    # reopen, with its own test in tests/react-native/, so its rows skip the shared tests
+    # tagged swift-kotlin-only.
+    additional_exclude_tags:
+      - swift-kotlin-only
     changed_files_filters:
       - reactNative
       - protocolTypescript
@@ -31,6 +40,8 @@ applications:
     app_id: com.shopify.checkoutkit.reactnativedemo
     artifact_env: E2E_REACT_NATIVE_ANDROID_APP_PATH
     ready_marker: checkout-kit-sample-ready
+    additional_exclude_tags:
+      - swift-kotlin-only
     changed_files_filters:
       - reactNative
       - protocolTypescript
@@ -43,13 +54,13 @@ applications:
     app_id: com.shopify.checkoutkit.androiddemo
     artifact_env: E2E_KOTLIN_ANDROID_APP_PATH
     ready_marker: checkout-kit-sample-ready
-    # The preload coverage reads the native samples' PreloadState callbacks, which only the
-    # Swift and Kotlin samples surface, so the two native rows adopt it ahead of the others.
-    # The handshake coverage opens the stand-in checkout, which only the Swift and Kotlin
-    # samples open so far.
+    # The failures coverage sends the standIn parameters that break checkout, which only the
+    # Swift and Kotlin samples send so far.
+    # The settings coverage sets the kit through the standIn link, which only those two
+    # samples take so far.
     additional_include_tags:
-      - preload
-      - handshake
+      - failures
+      - settings
     changed_files_filters:
       - android
       - protocolKotlin
@@ -63,8 +74,8 @@ applications:
     artifact_env: E2E_SWIFT_IOS_APP_PATH
     ready_marker: checkout-kit-sample-ready
     additional_include_tags:
-      - preload
-      - handshake
+      - failures
+      - settings
     changed_files_filters:
       - swift
       - protocolSwift

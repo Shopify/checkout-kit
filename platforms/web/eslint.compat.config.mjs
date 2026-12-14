@@ -7,9 +7,7 @@ export default [
     ignores: ["**/*.test.ts", "internal/telemetry/**"],
     languageOptions: {
       parser: typescriptParser,
-      parserOptions: {
-        project: "./tsconfig.json",
-      },
+      parserOptions: { project: ["./tsconfig.json"] },
     },
     plugins: { compat },
     rules: { "compat/compat": "error" },

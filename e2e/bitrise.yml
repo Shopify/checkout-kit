@@ -25,8 +25,7 @@ tools:
   # (no ~3-min source compile). Local dev and GitHub Actions pin the exact patch
   # via the repo-root .ruby-version. The patch level and the interpreter
   # path a stack serves both move when its image is refreshed, so nothing may
-  # assume a fixed Ruby here — see install-ruby-gems for why the gem cache is
-  # keyed on the interpreter.
+  # assume a fixed Ruby here.
   ruby: 3.4:installed
   nodejs: 22.14.0
 
@@ -157,11 +156,6 @@ pipelines:
           expression: '{{ enveq "CI_IOS_SWIFT_LINT" "true" }}'
         depends_on:
           - ci-ios-plan
-      ci-ios-swift-podspec:
-        run_if:
-          expression: '{{ enveq "CI_IOS_SWIFT_PODSPEC" "true" }}'
-        depends_on:
-          - ci-ios-plan
       ci-ios-react-native-swift-lint:
         run_if:
           expression: '{{ enveq "CI_IOS_REACT_NATIVE_SWIFT_LINT" "true" }}'
@@ -186,7 +180,6 @@ pipelines:
           - ci-ios-react-native-build-ios
           - ci-ios-react-native-test-ios
           - ci-ios-swift-lint
-          - ci-ios-swift-podspec
           - ci-ios-react-native-swift-lint
           - ci-ios-swift-api
           - ci-ios-protocol-compat
@@ -378,38 +371,6 @@ step_bundles:
           inputs:
             - key: *rn_node_modules_cache_key
             - paths: platforms/react-native/node_modules
-  install-ruby-gems:
-    steps:
-      - script@1:
-          title: Fingerprint Ruby for the gem cache key
-          inputs:
-            - content: |-
-                set -euo pipefail
-                # The bundle is built with BUNDLE_FORCE_RUBY_PLATFORM, so gems like
-                # bigdecimal and ffi are compiled from source and bake the absolute
-                # path of libruby into their .bundle/.so. The stacks serve Ruby out
-                # of the nix store, and that path changes whenever a stack image is
-                # refreshed even when the version string does not. Without the
-                # interpreter in the cache key, a bundle compiled against the old
-                # Ruby is restored onto the new one and every native gem fails to
-                # dlopen, which takes down `pod install` before it does any work.
-                ruby -rrbconfig -e 'puts [RbConfig::CONFIG["prefix"], RUBY_VERSION, RUBY_PLATFORM]' > .ruby-cache-fingerprint
-                cat .ruby-cache-fingerprint
-      - restore-cache@3:
-          inputs:
-            - key: &rn_ruby_gems_cache_key |-
-                rn-ruby-gems-{{ .OS }}-{{ .Arch }}-{{ checksum ".ruby-cache-fingerprint" }}-{{ checksum "platforms/react-native/sample/Gemfile.lock" }}
-      - script@1:
-          title: Install iOS Ruby dependencies
-          inputs:
-            - content: |-
-                set -euo pipefail
-                cd platforms/react-native/sample
-                bundle install
-      - save-cache@1:
-          inputs:
-            - key: *rn_ruby_gems_cache_key
-            - paths: platforms/react-native/sample/vendor/bundle
   # xcodebuild spends the first minute of a test run waiting for a cold simulator to
   # finish booting. Booting it up front with `bootstatus -b` moves that wait out of the
   # measured build step and fails loudly when the runtime is missing from the stack.
@@ -487,7 +448,6 @@ workflows:
                 CI_IOS_REACT_NATIVE_BUILD_IOS
                 CI_IOS_REACT_NATIVE_TEST_IOS
                 CI_IOS_SWIFT_LINT
-                CI_IOS_SWIFT_PODSPEC
                 CI_IOS_REACT_NATIVE_SWIFT_LINT
                 CI_IOS_SWIFT_API
                 CI_IOS_PROTOCOL_COMPAT
@@ -589,25 +549,15 @@ workflows:
     steps:
       - git-clone@8: {}
       - bundle::create-ios-simulator: {}
-      - script@1:
-          title: Verify the integration app lockfile resolves the published native SDK
-          timeout: 300
-          no_output_timeout: 150
-          inputs:
-            - content: |-
-                set -euo pipefail
-                cd platforms/react-native
-                scripts/check_published_podfile_lock test/rct-integration-app/Podfile.lock
       - bundle::install-node-modules: {}
-      - bundle::install-ruby-gems: {}
       # xcodegen generates the integration app's project from project.yml.
       - bundle::bootstrap-mint:
           inputs:
             - mintfile_dir: platforms/swift
       - restore-cache@3:
           inputs:
-            - key: &rct_integration_cocoapods_cache_key |-
-                rct-integration-cocoapods-{{ .OS }}-{{ .Arch }}-{{ checksum "platforms/react-native/test/rct-integration-app/Podfile.lock" }}
+            - key: &rct_integration_swiftpm_cache_key |-
+                rct-integration-swiftpm-{{ .OS }}-{{ .Arch }}-{{ checksum "platforms/react-native/test/rct-integration-app/Package.resolved" }}-{{ checksum "platforms/react-native/pnpm-lock.yaml" }}
       - script@1:
           title: Run the React Native iOS tests
           timeout: 5400
@@ -621,8 +571,8 @@ workflows:
                 pnpm module test:swiftpm
       - save-cache@1:
           inputs:
-            - key: *rct_integration_cocoapods_cache_key
-            - paths: platforms/react-native/test/rct-integration-app/Pods
+            - key: *rct_integration_swiftpm_cache_key
+            - paths: platforms/react-native/test/rct-integration-app/build/swiftpm
 
   ci-ios-swift-lint:
     meta:
@@ -642,49 +592,7 @@ workflows:
             - content: |-
                 set -euo pipefail
                 cd platforms/swift
-                ./Scripts/lint check --verbose --skip-pod
-
-  ci-ios-swift-podspec:
-    meta:
-      bitrise.io:
-        stack: *macos_stack
-        machine_type_id: g2.mac.4large
-    envs:
-      - BUNDLE_FROZEN: "true"
-      - BUNDLE_FORCE_RUBY_PLATFORM: "true"
-    steps:
-      - git-clone@8: {}
-      - script@1:
-          title: Fingerprint Ruby for the Swift gem cache
-          inputs:
-            - content: |-
-                set -euo pipefail
-                ruby -rrbconfig -e 'puts [RbConfig::CONFIG["prefix"], RUBY_VERSION, RUBY_PLATFORM]' > .swift-ruby-cache-fingerprint
-      - restore-cache@3:
-          inputs:
-            - key: &swift_ruby_gems_cache_key |-
-                swift-ruby-gems-{{ .OS }}-{{ .Arch }}-{{ checksum ".swift-ruby-cache-fingerprint" }}-{{ checksum "platforms/swift/Gemfile.lock" }}
-      - script@1:
-          title: Install Swift CocoaPods dependencies
-          inputs:
-            - content: |-
-                set -euo pipefail
-                cd platforms/swift
-                bundle config set --local path vendor/bundle
-                bundle install
-      - save-cache@1:
-          inputs:
-            - key: *swift_ruby_gems_cache_key
-            - paths: platforms/swift/vendor/bundle
-      - script@1:
-          title: Validate the Swift podspec
-          timeout: 1800
-          no_output_timeout: 900
-          inputs:
-            - content: |-
-                set -euo pipefail
-                export BUNDLE_GEMFILE="$PWD/platforms/swift/Gemfile"
-                bundle exec pod lib lint ShopifyCheckoutKit.podspec --allow-warnings
+                ./Scripts/lint check --verbose
 
   ci-ios-react-native-swift-lint:
     meta:

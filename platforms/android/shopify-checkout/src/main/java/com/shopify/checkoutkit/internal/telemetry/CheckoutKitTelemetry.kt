@@ -150,22 +150,25 @@ internal data class CheckoutKitTelemetryConfiguration(
     val maxPendingMeasurements: Int = DEFAULT_MAX_PENDING_MEASUREMENTS,
 )
 
+/** Creates the exporter for a configuration. Tests use it to control the clock and the transport. */
+internal typealias OtlpExporterFactory = (CheckoutKitTelemetryConfiguration) -> OtlpExporter
+
 internal class CheckoutKitTelemetry(
     sdkVersion: String,
     context: Context,
     product: TelemetryProduct = TelemetryProduct.CheckoutKit,
     platform: TelemetryPlatform = TelemetryPlatform.Android,
     transport: TelemetryTransport = HttpTelemetryTransport(),
+    exporterFactory: OtlpExporterFactory? = null,
 ) {
-    private val exporter = OtlpExporter(
-        CheckoutKitTelemetryConfiguration(
-            sdkVersion = sdkVersion,
-            product = product,
-            platform = platform,
-            buildType = TelemetryBuildType.fromContext(context),
-        ),
-        transport = transport,
-    )
+    private val exporter = CheckoutKitTelemetryConfiguration(
+        sdkVersion = sdkVersion,
+        product = product,
+        platform = platform,
+        buildType = TelemetryBuildType.fromContext(context),
+    ).let { configuration ->
+        exporterFactory?.invoke(configuration) ?: OtlpExporter(configuration, transport = transport)
+    }
 
     fun start(): Unit = exporter.start()
 

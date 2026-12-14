@@ -64,6 +64,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         tabBarController.view.accessibilityIdentifier = AccessibilityIdentifiers.appReady
 
         let window = createWindow(windowScene: windowScene, rootViewController: tabBarController)
+        window.addSubview(StandInPreloadMarkerView())
+        window.addSubview(CheckoutDismissalMarkerView())
+        window.addSubview(CheckoutPresentCallMarkerView())
 
         CheckoutCoordinator.shared = CheckoutCoordinator(window: window)
 
