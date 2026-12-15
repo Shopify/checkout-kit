@@ -78,17 +78,14 @@ case "$PLATFORM_INPUT" in
     DISPLAY_PLATFORM="iOS"
     RELEASE_TITLE_PREFIX="Swift"
     TAG_PREFIX=""
-    PUBLISH_WORKFLOW="swift-publish.yml"
+    PUBLISH_WORKFLOW=""
 
-    PODSPEC_FILE="ShopifyCheckoutKit.podspec"
     SWIFT_VERSION_FILE="platforms/swift/Sources/ShopifyCheckout/ShopifyCheckoutKit.swift"
     SWIFT_METADATA_FILE="platforms/swift/Sources/ShopifyCheckout/MetaData.swift"
 
-    VERSION=$(extract_first_match "$PODSPEC_FILE" 's/^[[:space:]]*s\.version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p')
-    SWIFT_VERSION=$(extract_first_match "$SWIFT_VERSION_FILE" 's/^[[:space:]]*public[[:space:]]+let[[:space:]]+version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p')
+    VERSION=$(extract_first_match "$SWIFT_VERSION_FILE" 's/^[[:space:]]*public[[:space:]]+let[[:space:]]+version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p')
     SWIFT_METADATA_VERSION=$(extract_first_match "$SWIFT_METADATA_FILE" 's/^[[:space:]]*package[[:space:]]+static[[:space:]]+let[[:space:]]+version[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p')
 
-    check_same_version "$VERSION" "$SWIFT_VERSION_FILE" "$SWIFT_VERSION"
     check_same_version "$VERSION" "$SWIFT_METADATA_FILE" "$SWIFT_METADATA_VERSION"
     ;;
 

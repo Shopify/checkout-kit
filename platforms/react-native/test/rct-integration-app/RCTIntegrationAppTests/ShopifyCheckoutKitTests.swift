@@ -1,5 +1,5 @@
+@testable import CheckoutKitReactNativeSwift
 import Foundation
-@testable import RNShopifyCheckoutKit
 import ShopifyCheckoutKit
 import XCTest
 
@@ -642,6 +642,43 @@ extension ShopifyCheckoutKitTests {
     }
 
     @MainActor
+    func testPresentWithAnUnreadableURLReportsSDKErrorBeforeDismissal() async throws {
+        let module = PresentationTrackingModule()
+        module.attemptPresentation("")
+        await flushPresentationQueue()
+        XCTAssertTrue(module.urls.isEmpty)
+        XCTAssertEqual(module.results, [true])
+        let events = try module.events.map { try parseDispatchEvent($0) }
+        XCTAssertEqual(events.map { $0["type"] as? String }, ["fail", "dismiss"])
+        let payload = try XCTUnwrap(events.first?["payload"] as? [String: Any])
+        let error = try XCTUnwrap(payload["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? String, "sdk_error")
+        XCTAssertEqual(error["message"] as? String, "Checkout requires an HTTPS URL.")
+
+        // The refused attempt ends its session, so the next present opens checkout.
+        module.attemptPresentation("https://example.test/next")
+        await flushPresentationQueue()
+        XCTAssertEqual(module.urls.map(\.absoluteString), ["https://example.test/next"])
+        XCTAssertEqual(module.results, [true, true])
+    }
+
+    /// Android also reports only the dismissal when no activity can present checkout.
+    @MainActor
+    func testPresentWithoutAViewControllerReportsOnlyDismissal() async throws {
+        let module = PresentationTrackingModule()
+        module.currentViewController = nil
+        module.attemptPresentation("https://example.test/first")
+        await flushPresentationQueue()
+        XCTAssertTrue(module.urls.isEmpty)
+        XCTAssertEqual(module.results, [true])
+        XCTAssertEqual(try module.events.map { try parseDispatchEvent($0)["type"] as? String }, ["dismiss"])
+    }
+
+    private func parseDispatchEvent(_ json: String) throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+    }
+
+    @MainActor
     func testPresentWhileActivePreservesOriginalDelegate() async {
         let module = PresentationTrackingModule()
         module.attemptPresentation("https://example.test/first", linkAction: "handled")
@@ -691,13 +728,14 @@ private final class PresentationTrackingModule: RCTShopifyCheckoutKit {
     var events: [String] = []
     var results: [Bool?] = []
     var onEvent: (() -> Void)?
+    var currentViewController: UIViewController? = UIViewController()
 
     func attemptPresentation(_ url: String, linkAction: String = "default") {
         present(url, linkAction: linkAction, onResult: { self.results.append($0?.first as? Bool) })
     }
 
     override func getCurrentViewController(_: UIViewController? = nil) -> UIViewController? {
-        UIViewController()
+        currentViewController
     }
 
     override func presentCheckout(_ url: URL, from _: UIViewController, delegate: CheckoutEventBridge) -> UIViewController {

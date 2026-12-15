@@ -1,0 +1,24 @@
+appId: ${E2E_APP_ID}
+name: A checkout page that fails to load reports an HTTP error, and checkout opens normally afterwards
+tags:
+  - failures
+  - smoke
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+# The stand-in answers the checkout page request with this status.
+- runFlow:
+    file: ../../flows/app/send-control-link.yaml
+    env:
+      E2E_COMMAND: "standIn?status=500&port=${E2E_STAND_IN_PORT}"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-fail:http_error:1"
+    timeout: 30000
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# Checkout opens normally again, and the kit loads the page anew.
+- runFlow:
+    file: ../../flows/stand-in/present-and-close.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+      E2E_STAND_IN_LOADED_BY: present

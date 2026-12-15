@@ -613,6 +613,32 @@ describe('ShopifyCheckoutKit', () => {
       expect(secondOnStateChange).toHaveBeenCalledWith({type: 'ready'});
     });
 
+    it('ignores a late failure from the previous cart while its replacement loads', () => {
+      const instance = new ShopifyCheckout();
+      instance.preload(checkoutUrl + '?cart=first');
+      const onStateChange = jest.fn();
+      const replacement = instance.preload(checkoutUrl + '?cart=second', {
+        onStateChange,
+      });
+      const dispatch = preloadDispatch();
+      const requestId = preloadRequestId(1);
+      dispatch(JSON.stringify({requestId, type: 'loading'}));
+      dispatch(
+        JSON.stringify({
+          requestId: preloadRequestId(0),
+          type: 'failed',
+          reason: 'httpError',
+          statusCode: 404,
+        }),
+      );
+      dispatch(JSON.stringify({requestId, type: 'ready'}));
+
+      expect(onStateChange).toHaveBeenCalledTimes(2);
+      expect(onStateChange).toHaveBeenNthCalledWith(1, {type: 'loading'});
+      expect(onStateChange).toHaveBeenNthCalledWith(2, {type: 'ready'});
+      expect(replacement.state).toEqual({type: 'ready'});
+    });
+
     it('stops delivering state changes after remove', () => {
       const onStateChange = jest.fn();
       const instance = new ShopifyCheckout();
@@ -824,6 +850,58 @@ describe('ShopifyCheckoutKit', () => {
         url: 'https://example.test/policy',
       });
     });
+
+    it('can present the same URL after a failed preload', () => {
+      const instance = new ShopifyCheckout();
+      const preload = instance.preload(checkoutUrl);
+      const requestId = preloadRequestId();
+      const failure = {type: 'failed', reason: 'httpError', statusCode: 404};
+      preloadDispatch()(JSON.stringify({requestId, ...failure}));
+
+      const onStart = jest.fn();
+      instance.present(checkoutUrl, {onStart});
+      preloadDispatch()(JSON.stringify({requestId, type: 'ready'}));
+      lastDispatch()(JSON.stringify({type: 'start', payload: {checkout}}));
+
+      expect(preload.state).toEqual(failure);
+      expect(NativeModule.present).toHaveBeenCalledWith(
+        checkoutUrl,
+        'default',
+        expect.any(Function),
+      );
+      expect(onStart).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['complete', 'fail'])(
+      'delivers %s once to the reopened checkout even with queued events from the first',
+      type => {
+        const instance = new ShopifyCheckout();
+        const onComplete = jest.fn();
+        const onFail = jest.fn();
+        const onDismiss = jest.fn();
+        const callbacks = {onComplete, onFail, onDismiss};
+        instance.present(checkoutUrl, callbacks);
+        const closed = lastDispatch();
+        closed(JSON.stringify({type: 'dismiss'}));
+
+        instance.present(checkoutUrl, callbacks);
+        const reopened = lastDispatch();
+        const payload =
+          type === 'complete'
+            ? {checkout}
+            : {error: {code: 'invalid_cart', message: 'Invalid cart'}};
+        const event = JSON.stringify({type, payload});
+        closed(event);
+        expect(onComplete).not.toHaveBeenCalled();
+        expect(onFail).not.toHaveBeenCalled();
+
+        reopened(event);
+        reopened(JSON.stringify({type: 'dismiss'}));
+        expect(onComplete).toHaveBeenCalledTimes(type === 'complete' ? 1 : 0);
+        expect(onFail).toHaveBeenCalledTimes(type === 'fail' ? 1 : 0);
+        expect(onDismiss).toHaveBeenCalledTimes(2);
+      },
+    );
 
     it('ignores queued events from a finished presentation after reopening', () => {
       const instance = new ShopifyCheckout();

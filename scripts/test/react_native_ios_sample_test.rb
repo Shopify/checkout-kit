@@ -56,7 +56,89 @@ class ReactNativeIOSSampleTest < Minitest::Test
     end
   end
 
+  def test_test_ios_uses_swiftpm_and_pins_package_resolved_by_default
+    with_test_ios_command do |commands, copied_resolved|
+      assert_includes commands, "setup-apple-spm"
+      assert_includes commands, "RCTIntegrationApp.xcodeproj"
+      assert_includes commands, "-project"
+      assert_includes commands, "-disableAutomaticPackageResolution"
+      assert_includes commands, "-onlyUsePackageVersionsFromResolvedFile"
+      refute_includes commands, "--local-sdk-path"
+      assert_includes copied_resolved, '"identity": "checkout-kit"'
+    end
+  end
+
+  def test_test_ios_local_injects_local_sdk_override_without_strict_resolved_pin
+    with_test_ios_command("--local") do |commands, copied_resolved|
+      assert_includes commands, "setup-apple-spm"
+      assert_includes commands, "--local-sdk-path"
+      assert_includes commands, "build/local-packages/checkout-kit"
+      assert_includes commands, "-disableAutomaticPackageResolution"
+      refute_includes commands, "-onlyUsePackageVersionsFromResolvedFile"
+      assert_includes copied_resolved, '"identity" : "viewinspector"'
+      refute_includes copied_resolved, '"identity": "checkout-kit"'
+    end
+  end
+
+  def test_test_ios_falls_back_to_simulator_discovery_when_uuid_unset
+    with_test_ios_command(simulator_uuid: nil) do |commands, _copied_resolved|
+      assert_includes commands, "id=11111111-2222-3333-4444-555555555555"
+    end
+  end
+
   private
+
+  def with_test_ios_command(*arguments, simulator_uuid: "synthetic-device")
+    Dir.mktmpdir do |directory|
+      rn_dir = File.join(directory, "platforms/react-native")
+      sample_scripts = File.join(rn_dir, "sample/scripts")
+      test_app = File.join(rn_dir, "test/rct-integration-app")
+      swift_scripts = File.join(directory, "platforms/swift/Scripts")
+      rn_scripts = File.join(rn_dir, "scripts")
+      fake_rn_pkg = File.join(rn_dir, "node_modules/react-native/scripts")
+
+      [sample_scripts, test_app, swift_scripts, rn_scripts, fake_rn_pkg].each { |dir| FileUtils.mkdir_p(dir) }
+
+      FileUtils.cp(File.join(ROOT, "Package.resolved"), File.join(directory, "Package.resolved"))
+      FileUtils.cp(File.join(ROOT, "platforms/react-native/sample/scripts/test_ios"), File.join(sample_scripts, "test_ios"))
+      FileUtils.cp(File.join(ROOT, "platforms/react-native/sample/scripts/simulator"), File.join(sample_scripts, "simulator"))
+      FileUtils.cp(File.join(ROOT, "platforms/react-native/package.json"), File.join(rn_dir, "package.json"))
+      FileUtils.cp(File.join(ROOT, "platforms/react-native/test/rct-integration-app/Package.resolved"), File.join(test_app, "Package.resolved"))
+
+      gen = File.join(swift_scripts, "generate_xcode_projects")
+      File.write(gen, "#!/bin/bash\nmkdir -p \"#{test_app}/RCTIntegrationApp.xcodeproj\"\n")
+      FileUtils.chmod("+x", gen)
+
+      setup_spm = File.join(fake_rn_pkg, "setup-apple-spm.js")
+      File.write(setup_spm, "const fs = require('node:fs'); fs.appendFileSync(process.env.COMMAND_LOG, ['setup-apple-spm', ...process.argv.slice(2)].join('\\n') + '\\n');\n")
+
+      configure_spm = File.join(rn_scripts, "configure-rct-integration-spm.mjs")
+      File.write(configure_spm, "import fs from 'node:fs'; fs.appendFileSync(process.env.COMMAND_LOG, ['configure-rct-integration-spm', ...process.argv.slice(2)].join('\\n') + '\\n');\n")
+
+      print_codes = File.join(rn_scripts, "print-error-codes.mjs")
+      File.write(print_codes, "console.log('[\"unknown\"]');\n")
+
+      bin = File.join(directory, "bin")
+      FileUtils.mkdir_p(bin)
+      executable = File.join(bin, "xcodebuild")
+      File.write(executable, "#!/bin/bash\nprintf '%s\\n' 'xcodebuild' \"$@\" >> \"$COMMAND_LOG\"\n[[ \" $* \" == *\" -disableAutomaticPackageResolution \"* ]] || exit 1\n")
+      FileUtils.chmod("+x", executable)
+
+      xcrun = File.join(bin, "xcrun")
+      File.write(xcrun, "#!/bin/bash\necho '    iPhone 17 Pro (11111111-2222-3333-4444-555555555555) (Booted)'\n")
+      FileUtils.chmod("+x", xcrun)
+
+      log = File.join(directory, "commands")
+      output, error, status = Open3.capture3(
+        { "PATH" => "#{bin}:#{ENV.fetch('PATH')}", "COMMAND_LOG" => log, "CURRENT_SIMULATOR_UUID" => simulator_uuid, "CI" => "true", "USE_LOCAL_SDK" => nil },
+        "bash", File.join(sample_scripts, "test_ios"), *arguments,
+        chdir: File.join(rn_dir, "sample")
+      )
+      assert status.success?, "#{output}#{error}"
+      copied_resolved = File.read(File.join(test_app, "RCTIntegrationApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"))
+      yield File.readlines(log, chomp: true), copied_resolved
+    end
+  end
 
   def with_sample_command(relative_path, *arguments)
     Dir.mktmpdir do |directory|

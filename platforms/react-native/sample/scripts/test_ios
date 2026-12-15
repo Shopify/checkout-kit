@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
-set -e -o pipefail
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REACT_NATIVE_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 REPO_ROOT="$(cd "$REACT_NATIVE_DIR/../.." && pwd)"
 TEST_APP_DIR="$REACT_NATIVE_DIR/test/rct-integration-app"
-export BUNDLE_GEMFILE="$REACT_NATIVE_DIR/sample/Gemfile"
+PROJECT="RCTIntegrationApp.xcodeproj"
 
 for arg in "$@"; do
     if [ "$arg" = "--local" ]; then
@@ -14,29 +14,62 @@ for arg in "$@"; do
     fi
 done
 
+CURRENT_SIMULATOR_UUID="${CURRENT_SIMULATOR_UUID:-}"
 source "$SCRIPT_DIR/simulator"
 dest="$(get_sim_destination)"
 
-"$REPO_ROOT/platforms/swift/Scripts/generate_xcode_projects" --spec "../react-native/test/rct-integration-app/project.yml"
+rm -rf "$TEST_APP_DIR/RCTIntegrationApp.xcworkspace" "$TEST_APP_DIR/Pods" "$TEST_APP_DIR/build/local-packages"
 
-bundle check || bundle install
+"$REPO_ROOT/platforms/swift/Scripts/generate_xcode_projects" --spec "../react-native/test/rct-integration-app/project.yml"
 
 cd "$TEST_APP_DIR"
 
-if [ "${USE_LOCAL_SDK:-0}" = "1" ]; then
-    bundle exec pod update ShopifyCheckoutKit ShopifyCheckoutKit/AcceleratedCheckouts --repo-update
-else
-    pod_install_args="${POD_REPO_UPDATE:+--repo-update}"
-    if [ "$CI" = "true" ]; then
-        pod_install_args="$pod_install_args --deployment"
-    fi
-
-    bundle exec pod install $pod_install_args
+if [ "${USE_LOCAL_SDK:-0}" != "1" ]; then
+    node -e '
+      const fs = require("node:fs");
+      const assert = require("node:assert/strict");
+      const manifest = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      const resolved = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
+      const pin = resolved.pins.find(entry => entry.identity === "checkout-kit");
+      assert.ok(pin, "Package.resolved must pin checkout-kit");
+      assert.equal(
+        pin.state.version,
+        manifest.checkoutKit.nativeSdkVersions.ios,
+        "test/rct-integration-app/Package.resolved must match checkoutKit.nativeSdkVersions.ios"
+      );
+    ' "$REACT_NATIVE_DIR/package.json" "$TEST_APP_DIR/Package.resolved"
 fi
 
-xcbeautify_args=""
+RESOLUTION_DIR="$PROJECT/project.xcworkspace/xcshareddata/swiftpm"
+mkdir -p "$RESOLUTION_DIR"
+if [ "${USE_LOCAL_SDK:-0}" = "1" ]; then
+    cp "$REPO_ROOT/Package.resolved" "$RESOLUTION_DIR/Package.resolved"
+else
+    cp "$TEST_APP_DIR/Package.resolved" "$RESOLUTION_DIR/Package.resolved"
+fi
+
+SETUP_APPLE_SPM="$(node -p "require.resolve('react-native/scripts/setup-apple-spm', {paths: [process.argv[1]]})" "$REACT_NATIVE_DIR")"
+node "$SETUP_APPLE_SPM" add \
+    --xcodeproj "$PROJECT" \
+    --product-name RCTIntegrationApp \
+    --yes
+
+configure_args=(--xcodeproj "$PROJECT")
+xcodebuild_extra_args=()
+
+if [ "${USE_LOCAL_SDK:-0}" = "1" ]; then
+    mkdir -p build/local-packages
+    ln -sfn "$REPO_ROOT" build/local-packages/checkout-kit
+    configure_args+=(--local-sdk-path build/local-packages/checkout-kit)
+else
+    xcodebuild_extra_args+=(-onlyUsePackageVersionsFromResolvedFile)
+fi
+
+node "$REACT_NATIVE_DIR/scripts/configure-rct-integration-spm.mjs" "${configure_args[@]}"
+
+xcbeautify_args=()
 if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
-    xcbeautify_args="--renderer github-actions"
+    xcbeautify_args+=(--renderer github-actions)
 fi
 
 # CheckoutErrorCodeParityTest reads these. Process is unavailable on iOS, so the test
@@ -48,18 +81,21 @@ export TEST_RUNNER_JS_CHECKOUT_ERROR_CODES="$(node --experimental-transform-type
 
 run_xcodebuild() {
     xcodebuild test \
-        -workspace RCTIntegrationApp.xcworkspace \
+        -project "$PROJECT" \
         -scheme RCTIntegrationApp \
+        -configuration Debug \
+        -sdk iphonesimulator \
         -destination "$dest" \
+        -derivedDataPath build/swiftpm \
         -skipPackagePluginValidation \
         -disableAutomaticPackageResolution \
-        -sdk iphonesimulator \
-        ASSETCATALOG_COMPILER_OPTIMIZATION=time \
+        ${xcodebuild_extra_args[@]+"${xcodebuild_extra_args[@]}"} \
+        CODE_SIGNING_ALLOWED=NO \
         COMPILER_INDEX_STORE_ENABLE=NO
 }
 
 if command -v xcbeautify >/dev/null 2>&1; then
-    run_xcodebuild | xcbeautify $xcbeautify_args
+    run_xcodebuild | xcbeautify ${xcbeautify_args[@]+"${xcbeautify_args[@]}"}
 else
     run_xcodebuild
 fi

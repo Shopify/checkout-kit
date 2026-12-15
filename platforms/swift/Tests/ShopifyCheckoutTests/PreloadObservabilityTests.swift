@@ -475,14 +475,14 @@ class PreloadObservabilityTests: XCTestCase {
         XCTAssertEqual(telemetryRecorder.errors.first?.isRetry, false)
     }
 
-    func testHTTPErrorTransitionsToFailed() throws {
+    func testHTTPErrorFailsPreloadAndNextPresentationLoadsTheSameURLAfresh() throws {
         let preload = ShopifyCheckout.preload(checkout: url)
+        let checkoutURL = CheckoutURLDecorator.decorate(url)
         let view = CheckoutWebView(entryPoint: nil)
-        _ = CheckoutWebView.preloadCache.store(view, for: PreloadKey(url: url, entryPoint: nil))
-        view.load(checkout: url)
-        let link = view.url ?? url
+        XCTAssertTrue(CheckoutWebView.preloadCache.store(view, for: PreloadKey(url: checkoutURL, entryPoint: nil)))
+        view.load(checkout: checkoutURL, isPreload: true)
 
-        let response = try XCTUnwrap(HTTPURLResponse(url: link, statusCode: 500, httpVersion: nil, headerFields: nil))
+        let response = try XCTUnwrap(HTTPURLResponse(url: checkoutURL, statusCode: 500, httpVersion: nil, headerFields: nil))
         _ = view.handleResponse(response)
 
         withExtendedLifetime(preload) {
@@ -494,6 +494,32 @@ class PreloadObservabilityTests: XCTestCase {
                 )
             )
         }
+
+        let controller = CheckoutWebViewController(checkoutURL: checkoutURL)
+        defer { controller.cleanUpCheckoutView() }
+        let fresh = try XCTUnwrap(controller.checkoutView)
+        XCTAssertFalse(fresh === view)
+        XCTAssertFalse(fresh.isPreloadRequest)
+        XCTAssertEqual(fresh.loadedCheckoutURL, checkoutURL)
+    }
+
+    func testChangedCartReusesOnlyTheReplacementPreload() throws {
+        let first = try XCTUnwrap(URL(string: "\(url.absoluteString)?cart=first"))
+        let second = try XCTUnwrap(URL(string: "\(url.absoluteString)?cart=second"))
+        ShopifyCheckout.preload(checkout: first)
+        ShopifyCheckout.preload(checkout: second)
+
+        let replacement = CheckoutWebViewController(checkoutURL: CheckoutURLDecorator.decorate(second))
+        let reused = try XCTUnwrap(replacement.checkoutView)
+        XCTAssertTrue(reused.isPreloadRequest)
+        XCTAssertEqual(reused.loadedCheckoutURL, CheckoutURLDecorator.decorate(second))
+        replacement.cleanUpCheckoutView()
+
+        let original = CheckoutWebViewController(checkoutURL: CheckoutURLDecorator.decorate(first))
+        defer { original.cleanUpCheckoutView() }
+        let fresh = try XCTUnwrap(original.checkoutView)
+        XCTAssertFalse(fresh.isPreloadRequest)
+        XCTAssertEqual(fresh.loadedCheckoutURL, CheckoutURLDecorator.decorate(first))
     }
 
     func testCloudflareManagedChallengeDiscardsBackgroundedPreloadWithoutCheckoutFailure() throws {

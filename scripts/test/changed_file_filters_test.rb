@@ -59,10 +59,6 @@ class ChangedFileFiltersTest < Minitest::Test
     end
   end
 
-  def test_root_podspec_selects_swift_validation
-    assert_equal ["swift"], github_areas(["ShopifyCheckoutKit.podspec"])
-  end
-
   def test_android_telemetry_sources_and_tests_select_only_android
     paths = [
       "platforms/android/shopify-checkout/src/main/java/com/shopify/checkoutkit/internal/telemetry/CheckoutKitTelemetry.kt",

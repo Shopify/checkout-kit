@@ -1,7 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { EmbeddedCheckoutProtocol, type ErrorResponse } from "@shopify/embedded-checkout-protocol";
 
-import { toCheckoutError, type CheckoutError, type CheckoutErrorCode } from "./error";
+import {
+  classifyTerminalError,
+  toCheckoutError,
+  type CheckoutError,
+  type CheckoutErrorCode,
+} from "./error";
 
 function protocolError(messages: unknown): ErrorResponse {
   // The shared decoder does not validate every member of the messages field.
@@ -20,8 +25,18 @@ describe("toCheckoutError", () => {
     "invalid_cart",
   ] as const)("maps the checkout recovery reason %s", (code) => {
     expect(
-      toCheckoutError(protocolError([{ type: "error", code, content: "Sample failure" }])),
-    ).toEqual({ code, message: "Sample failure" });
+      classifyTerminalError(protocolError([{ type: "error", code, content: "Sample failure" }])),
+    ).toEqual({ error: { code, message: "Sample failure" }, reason: code });
+  });
+
+  it("reports unavailable embedded checkout and records the protocol reason", () => {
+    const failure = classifyTerminalError(
+      protocolError([{ type: "error", code: "killswitch_enabled", content: "Sample failure" }]),
+    );
+    expect(failure).toEqual({
+      error: { code: "embedded_checkout_unavailable", message: "Sample failure" },
+      reason: "killswitch_enabled",
+    });
   });
 
   it("prefers an unrecoverable error over earlier errors and other message types", () => {

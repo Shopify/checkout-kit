@@ -197,6 +197,24 @@ class SecretsEditTest < Minitest::Test
     assert_includes out, "cannot be changed"
   end
 
+  def test_editor_with_arguments_works
+    editor = "#{RbConfig.ruby} #{setting_editor(%w[API_VERSION=2026-10])}"
+    out, status = run_script(editor: editor)
+
+    assert_equal 0, status, "secrets_edit failed:\n#{out}"
+    assert_equal "2026-10", decrypt.fetch("API_VERSION")
+  end
+
+  def test_editor_does_not_invoke_a_shell
+    sentinel = File.join(@dir, "shell-ran")
+    before = File.read(@path)
+    _out, status = run_script(editor: "#{setting_editor(%w[API_VERSION=2026-10])}; touch #{sentinel}")
+
+    assert_equal 1, status
+    refute_path_exists sentinel
+    assert_equal before, File.read(@path)
+  end
+
   private
 
   def edit(assignments)

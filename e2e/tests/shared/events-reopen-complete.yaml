@@ -1,0 +1,55 @@
+appId: ${E2E_APP_ID}
+name: Completion reaches the app once after checkout is closed and opened again
+tags:
+  - events
+  - smoke
+  - stand-in
+  - swift-kotlin-only
+---
+- runFlow: ../../flows/app/launch.yaml
+# The first presentation starts checkout and closes it without completing.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start
+- extendedWaitUntil:
+    visible: "^stand-in-sent-ec.start$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-start:checkout_test_1:1"
+    timeout: 10000
+# The second presentation starts checkout again and completes it.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: start
+      E2E_STAND_IN_METHOD: ec.start
+- runFlow:
+    file: ../../flows/stand-in/send.yaml
+    env:
+      E2E_STAND_IN_STEP: complete
+      E2E_STAND_IN_METHOD: ec.complete
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# The page sent one completion. A callback left over from the first presentation would report
+# it twice and push the count to 2.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-complete:order_test_1:1"
+    timeout: 10000
+- assertNotVisible:
+    id: "checkout-event-complete:order_test_1:2"
+- assertVisible:
+    id: "checkout-event-start:checkout_test_1:2"
+- assertNotVisible:
+    id: "checkout-event-start:checkout_test_1:3"

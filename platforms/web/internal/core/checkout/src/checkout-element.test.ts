@@ -3,9 +3,12 @@ import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   attachCheckoutShadow,
   changeCheckout,
+  openCheckoutPresentation,
+  OVERLAY_UNSETTLED_WARNING,
   presentCheckoutWindow,
   type CheckoutPresentation,
 } from "./checkout-element";
+import { coerceLogLevel, Logger } from "./logger";
 
 type FakeWindow = WindowProxy & { close: Mock; focus: Mock; closed: boolean };
 
@@ -20,9 +23,13 @@ function fakeWindow(): FakeWindow {
   return fake as unknown as FakeWindow;
 }
 
+/** An element whose logs keep its own prefix, as one registered under another name does. */
 function checkoutElement(): HTMLElement {
   const element = document.createElement("div");
-  attachCheckoutShadow(element);
+  attachCheckoutShadow(
+    element,
+    new Logger("<shopify-checkout>", () => coerceLogLevel(element.getAttribute("log-level"))),
+  );
   document.body.append(element);
   return element;
 }
@@ -450,54 +457,223 @@ describe("the element's overlay", () => {
     expect(earlier.isActive()).toBe(true);
   });
 
-  it("stops settling after ten rounds for a page that hides and shows it as it changes", () => {
-    const element = checkoutElement();
+  /** A page that hides the overlay as it shows, and shows it again as it comes down. */
+  function hidesAsItShows(element: HTMLElement) {
     const background = element.shadowRoot!.querySelector<HTMLElement>("#overlay-background")!;
+    const close = vi
+      .spyOn(HTMLDialogElement.prototype, "close")
+      .mockImplementation(function (this: HTMLDialogElement) {
+        this.removeAttribute("open");
+        background.style.display = "";
+      });
     const showModal = vi
       .spyOn(HTMLDialogElement.prototype, "showModal")
       .mockImplementation(function (this: HTMLDialogElement) {
         this.setAttribute("open", "");
         background.style.display = "none";
       });
-    vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(
-      function (this: HTMLDialogElement) {
-        this.removeAttribute("open");
-        background.style.display = "";
-      },
-    );
+    return { close, showModal };
+  }
 
-    const presentation = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
-
-    expect(showModal).toHaveBeenCalledTimes(5);
-    expect(presentation.isActive()).toBe(true);
-  });
-
-  it("comes down on the tenth round for a page that reopens checkout as it closes", () => {
-    const element = checkoutElement();
-    // Each checkout opens in the same named window, so only the one left open keeps it.
-    const named = fakeWindow();
-    const first = present({ element, checkoutWindow: named, onClose: vi.fn() });
-    let current: CheckoutPresentation | undefined;
-    // Each time it shows, the page closes checkout, and each time it closes, the page reopens it.
+  /**
+   * A page that closes checkout as the overlay shows, `closes` times, and opens another with
+   * `open` as the overlay comes down, `reopens` times.
+   */
+  function reopensAsItCloses(open: () => CheckoutPresentation, closes: number, reopens: number) {
+    const page: { current?: CheckoutPresentation } = {};
     vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(
       function (this: HTMLDialogElement) {
         this.setAttribute("open", "");
-        current?.close();
+        if (closes-- > 0) page.current?.close();
       },
     );
     vi.spyOn(HTMLDialogElement.prototype, "close").mockImplementation(
       function (this: HTMLDialogElement) {
         this.removeAttribute("open");
-        current = present({ element, checkoutWindow: named, onClose: vi.fn() });
+        if (reopens-- > 0) page.current = open();
       },
+    );
+    return page;
+  }
+
+  /** A page that answers each time the overlay shows or comes down with the next of `reactions`. */
+  function answersInTurn(reactions: Array<() => void>) {
+    for (const method of ["showModal", "close"] as const) {
+      vi.spyOn(HTMLDialogElement.prototype, method).mockImplementation(
+        function (this: HTMLDialogElement) {
+          this.toggleAttribute("open", method === "showModal");
+          reactions.shift()?.();
+        },
+      );
+    }
+  }
+
+  it("stops settling after five rounds for a page that hides and shows it as it changes", () => {
+    const element = checkoutElement();
+    element.setAttribute("log-level", "warn");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { close, showModal } = hidesAsItShows(element);
+
+    const presentation = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(showModal).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledTimes(3);
+    expect(presentation.isActive()).toBe(true);
+    expect(overlayOf(element).open).toBe(false);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `<shopify-checkout>: ${OVERLAY_UNSETTLED_WARNING}`,
+    );
+  });
+
+  it("keeps the warning to pages that ask for warnings", () => {
+    const element = checkoutElement();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    hidesAsItShows(element);
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(overlayOf(element).open).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("comes down on the fifth round for a page that reopens checkout as it closes", () => {
+    const element = checkoutElement();
+    element.setAttribute("log-level", "debug");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Each checkout opens in the same named window, so only the one left open keeps it.
+    const named = fakeWindow();
+    const first = present({ element, checkoutWindow: named, onClose: vi.fn() });
+    const page = reopensAsItCloses(
+      () => present({ element, checkoutWindow: named, onClose: vi.fn() }),
+      Infinity,
+      Infinity,
     );
 
     first.close();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `<shopify-checkout>: ${OVERLAY_UNSETTLED_WARNING}`,
+    );
     vi.restoreAllMocks();
 
     expect(overlayOf(element).open).toBe(false);
-    expect(current!.isActive()).toBe(true);
+    expect(page.current!.isActive()).toBe(true);
     expect(named.close).not.toHaveBeenCalled();
+  });
+
+  it("comes down with its Retry on the fifth round for a page that reopens a blocked popup as it closes", () => {
+    const element = checkoutElement();
+    element.setAttribute("log-level", "warn");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(window, "open").mockReturnValue(null);
+    const onRetry = vi.fn();
+    const open = () => {
+      const presentation = openCheckoutPresentation({
+        element,
+        src: "https://shop.example/checkouts/1",
+        target: "popup",
+        onUnsafeTarget: vi.fn(),
+        onClose: vi.fn(),
+        onRetry,
+      });
+      presentations.push(presentation);
+      presentation.show();
+      return presentation;
+    };
+    const first = open();
+    const page = reopensAsItCloses(open, Infinity, Infinity);
+
+    first.close();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      `<shopify-checkout>: ${OVERLAY_UNSETTLED_WARNING}`,
+    );
+    vi.restoreAllMocks();
+
+    expect(overlayOf(element).open).toBe(false);
+    expect(page.current!.isActive()).toBe(true);
+    overlayButton(element, "overlay-blocked", "focus").click();
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  /** A page that starts with a checkout in `named` and answers the overlay with `reactions`. */
+  function settlesInTurn(element: HTMLElement, reactions: (page: Page) => Array<() => void>) {
+    const named = fakeWindow();
+    const first = present({ element, checkoutWindow: named, onClose: vi.fn() });
+    const page: Page = {
+      named,
+      reopen: () => (page.current = present({ element, checkoutWindow: named, onClose: vi.fn() })),
+      close: () => page.current!.close(),
+      hide: () => (element.style.display = "none"),
+    };
+    const queue = reactions(page);
+    answersInTurn(queue);
+    first.close();
+    expect(queue).toEqual([]);
+    return page;
+  }
+
+  interface Page {
+    named: Window;
+    current?: CheckoutPresentation;
+    reopen: () => void;
+    close: () => void;
+    hide: () => void;
+  }
+
+  it("warns of nothing for a page that closes its checkout as the overlay comes down on the fifth round", () => {
+    const element = checkoutElement();
+    element.setAttribute("log-level", "debug");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const page = settlesInTurn(element, ({ reopen, close }) => [
+      reopen,
+      close,
+      reopen,
+      () => (close(), reopen()),
+      close,
+    ]);
+
+    expect(page.current!.isActive()).toBe(false);
+    expect(overlayOf(element).open).toBe(false);
+    expect(page.named.close).toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns of nothing for a page that hides the element and opens another checkout on the fifth round", () => {
+    const element = checkoutElement();
+    element.setAttribute("log-level", "debug");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const page = settlesInTurn(element, ({ reopen, close, hide }) => [
+      reopen,
+      close,
+      reopen,
+      hide,
+      () => (close(), reopen()),
+    ]);
+
+    expect(page.current!.isActive()).toBe(true);
+    expect(overlayOf(element).open).toBe(false);
+    expect(page.named.close).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stays up and warns of nothing for a page that settles on the fourth round", () => {
+    const element = checkoutElement();
+    element.setAttribute("log-level", "debug");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const named = fakeWindow();
+    const first = present({ element, checkoutWindow: named, onClose: vi.fn() });
+    const page = reopensAsItCloses(
+      () => present({ element, checkoutWindow: named, onClose: vi.fn() }),
+      1,
+      2,
+    );
+
+    first.close();
+
+    expect(overlayOf(element).open).toBe(true);
+    expect(page.current!.isActive()).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("covers a checkout without showing again an overlay that's already open", () => {
@@ -592,5 +768,212 @@ describe("the element's overlay", () => {
     expect(first.close).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
     expect(overlayOf(element).open).toBe(false);
+  });
+});
+
+/** A phone's screen, as `visualViewport` reports it over a page wider than the screen. */
+class PhoneScreen extends EventTarget {
+  offsetLeft = 0;
+  offsetTop = 2096;
+  width = 432;
+  height = 794;
+
+  change(type: "scroll" | "resize", values: Partial<Omit<PhoneScreen, "change">>) {
+    Object.assign(this, values);
+    this.dispatchEvent(new Event(type));
+  }
+}
+
+const box = (dialog: HTMLDialogElement) => {
+  const { inset, width, height } = dialog.style;
+  return { inset, width, height };
+};
+
+describe("the element's overlay on a phone page wider than the screen", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("takes the screen's box before it opens, and follows the screen as it moves and zooms", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    let boxAtOpen;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        boxAtOpen = box(this);
+        this.setAttribute("open", "");
+      },
+    );
+
+    present({ element, checkoutWindow: null, onClose: vi.fn(), onRetry: vi.fn() });
+
+    expect(boxAtOpen).toEqual({ inset: "2096px auto auto 0px", width: "432px", height: "794px" });
+    screen.change("scroll", { offsetLeft: 571, offsetTop: 786 });
+    expect(box(overlayOf(element))).toEqual({
+      inset: "786px auto auto 571px",
+      width: "432px",
+      height: "794px",
+    });
+    screen.change("resize", { width: 216, height: 397 });
+    expect(box(overlayOf(element))).toEqual({
+      inset: "786px auto auto 571px",
+      width: "216px",
+      height: "397px",
+    });
+  });
+
+  it("stops following the screen once it comes down, and follows it again when it's back up", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const first = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    first.close();
+    screen.change("scroll", { offsetTop: 0 });
+
+    expect(overlayOf(element).open).toBe(false);
+    expect(box(overlayOf(element)).inset).toBe("2096px auto auto 0px");
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+    expect(box(overlayOf(element)).inset).toBe("0px auto auto 0px");
+    screen.change("scroll", { offsetTop: 300 });
+    expect(box(overlayOf(element)).inset).toBe("300px auto auto 0px");
+  });
+
+  it("follows the screen for a page that closes its checkout and opens the next as it opens", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const addEventListener = vi.spyOn(screen, "addEventListener");
+    const { element, current } = replacedAsItOpens(fakeWindow());
+
+    expect(current.presentation.isActive()).toBe(true);
+    expect(overlayOf(element).open).toBe(true);
+    expect(addEventListener.mock.calls.map(([type]) => type)).toEqual(["resize", "scroll"]);
+    screen.change("resize", { width: 390 });
+    expect(box(overlayOf(element)).width).toBe("390px");
+  });
+
+  it("takes the screen's box in its own lengths on a page that CSS zoom scales", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const page = document.createElement("main");
+    page.style.zoom = "2";
+    page.append(element);
+    document.body.append(page);
+    element.shadowRoot?.append(
+      Object.assign(document.createElement("style"), { textContent: "#overlay { zoom: 0.8 }" }),
+    );
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(box(overlayOf(element))).toEqual({
+      inset: "1310px auto auto 0px",
+      width: "270px",
+      height: "496.25px",
+    });
+    screen.change("scroll", { offsetLeft: 571 });
+    expect(box(overlayOf(element)).inset).toBe("1310px auto auto 356.875px");
+  });
+
+  it("takes the zoom that the browser gives an element with a box, which a closed shadow root can hide", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const dialog = overlayOf(element);
+    // A closed shadow root slots the element into a box that CSS zoom scales to 200%, which only
+    // the browser's currentCSSZoom shows. The browser gives 1 for the overlay until it has a box.
+    Object.defineProperty(dialog, "currentCSSZoom", { get: () => (dialog.open ? 2 : 1) });
+    Object.defineProperty(dialog.parentElement, "currentCSSZoom", { value: 2 });
+    vi.spyOn(dialog, "getClientRects").mockImplementation(
+      () => ({ length: dialog.open ? 1 : 0 }) as DOMRectList,
+    );
+    let boxAtOpen;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        boxAtOpen = box(this);
+        this.setAttribute("open", "");
+      },
+    );
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(boxAtOpen).toEqual({ inset: "1048px auto auto 0px", width: "216px", height: "397px" });
+    screen.change("scroll", { offsetLeft: 571 });
+    expect(box(dialog).inset).toBe("1048px auto auto 285.5px");
+  });
+
+  it("takes the zoom that the box of the open overlay shows, in a browser without currentCSSZoom", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const dialog = overlayOf(element);
+    // A closed shadow root slots the element into a box that CSS zoom scales to 200%, which the walk
+    // can't see. The open overlay's box is twice the lengths it has, as Safari gives it.
+    vi.spyOn(dialog, "getBoundingClientRect").mockImplementation(() => {
+      const zoom = dialog.open ? 2 : 0;
+      const { width, height } = dialog.style;
+      return new DOMRect(0, 0, parseFloat(width) * zoom, parseFloat(height) * zoom);
+    });
+    let boxAtOpen;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        boxAtOpen = box(this);
+        this.setAttribute("open", "");
+      },
+    );
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect("currentCSSZoom" in dialog).toBe(false);
+    expect(boxAtOpen).toEqual({ inset: "2096px auto auto 0px", width: "432px", height: "794px" });
+    expect(box(dialog)).toEqual({ inset: "1048px auto auto 0px", width: "216px", height: "397px" });
+    screen.change("scroll", { offsetLeft: 571 });
+    expect(box(dialog).inset).toBe("1048px auto auto 285.5px");
+  });
+
+  it("takes the zoom of the walk in a browser that gives the overlay's box in its own lengths", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const page = document.createElement("main");
+    page.style.zoom = "2";
+    page.append(element);
+    document.body.append(page);
+    const dialog = overlayOf(element);
+    vi.spyOn(dialog, "getBoundingClientRect").mockImplementation(() => {
+      const { width, height } = dialog.style;
+      return new DOMRect(0, 0, parseFloat(width), parseFloat(height));
+    });
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(box(dialog)).toEqual({ inset: "1048px auto auto 0px", width: "216px", height: "397px" });
+  });
+
+  it("takes the screen's box for an overlay that's already open", () => {
+    vi.stubGlobal("visualViewport", new PhoneScreen());
+    const element = checkoutElement();
+    // Something other than a checkout has the overlay open.
+    overlayOf(element).show();
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(box(overlayOf(element))).toEqual({
+      inset: "2096px auto auto 0px",
+      width: "432px",
+      height: "794px",
+    });
+  });
+
+  it("fills the area of fixed boxes in a browser without a visual viewport", () => {
+    vi.stubGlobal("visualViewport", undefined);
+    const element = checkoutElement();
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(overlayOf(element).open).toBe(true);
+    expect(overlayOf(element).style.cssText).toBe("");
   });
 });

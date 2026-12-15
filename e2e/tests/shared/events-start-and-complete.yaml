@@ -1,0 +1,25 @@
+appId: ${E2E_APP_ID}
+name: Start and completion reach the app
+tags:
+  - events
+  - smoke
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start,complete
+# The page marks each message once it has posted it to the kit.
+- extendedWaitUntil:
+    visible: "^stand-in-sent-ec.complete$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# The sample shows each event the kit passed to the app, with one key field and a count.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-start:checkout_test_1:1"
+    timeout: 10000
+- assertVisible:
+    id: "checkout-event-complete:order_test_1:1"

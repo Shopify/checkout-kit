@@ -108,6 +108,58 @@ class E2EControllerTest {
     }
 
     @Test
+    fun `preloads the stand-in checkout`() {
+        val target = E2ECommandTargetSpy()
+
+        handle("/preloadStandIn?cart=second", target)
+
+        assertThat(target.calls).containsExactly(
+            "preloadCheckout(https://localhost:8456/checkout?scenario=ready&cart=second)",
+        )
+    }
+
+    @Test
+    fun `clears the preload and turns preloading off`() {
+        val target = E2ECommandTargetSpy()
+
+        handle("/clearPreload", target)
+        handle("/preloading?enabled=false", target)
+
+        assertThat(target.calls).containsExactly("clearPreload", "setPreloadingEnabled(false)")
+    }
+
+    @Test
+    fun `closes the presented checkout`() {
+        val target = E2ECommandTargetSpy()
+
+        handle("/close", target)
+
+        assertThat(target.calls).containsExactly("closeCheckout")
+    }
+
+    @Test
+    fun `reports a close failure`() {
+        val target = E2ECommandTargetSpy()
+        target.closeCheckoutError = IllegalStateException("No checkout is open")
+
+        handle("/close", target)
+
+        assertThat(target.calls).containsExactly("closeCheckout", "report(No checkout is open)")
+    }
+
+    @Test
+    fun `configures the kit before it presents the stand-in checkout`() {
+        val target = E2ECommandTargetSpy()
+
+        handle("/standIn?appearance=storefront&title=Sheet&allowedOrigins=https://example.test", target)
+
+        assertThat(target.calls).containsExactly(
+            "configureCheckout(storefront, Sheet, https://example.test)",
+            "presentCheckout(https://localhost:8456/checkout?scenario=ready)",
+        )
+    }
+
+    @Test
     fun `serializes concurrent handle calls so the second does not start until the first finishes`() = runBlocking<Unit> {
         val target = E2ECommandTargetSpy()
         val firstResetStarted = CompletableDeferred<Unit>()
@@ -141,6 +193,7 @@ private class E2ECommandTargetSpy : E2ECommandTarget {
     val calls = mutableListOf<String>()
     var variantIdError: Throwable? = null
     var addCartLineError: Throwable? = null
+    var closeCheckoutError: Throwable? = null
     var onResetCart: (suspend () -> Unit)? = null
 
     override suspend fun selectBuyerIdentityMode(mode: E2EBuyerIdentityMode) {
@@ -168,8 +221,35 @@ private class E2ECommandTargetSpy : E2ECommandTarget {
         calls.add("showCart")
     }
 
+    override suspend fun configureCheckout(settings: E2ECheckoutSettings) {
+        val values = listOf(
+            settings.appearance?.parameterValue,
+            settings.title,
+            settings.allowedOrigins?.joinToString(" "),
+        )
+
+        calls.add("configureCheckout(${values.joinToString(", ") { it ?: "nil" }})")
+    }
+
     override suspend fun presentCheckout(url: String) {
         calls.add("presentCheckout($url)")
+    }
+
+    override suspend fun preloadCheckout(url: String) {
+        calls.add("preloadCheckout($url)")
+    }
+
+    override suspend fun clearPreload() {
+        calls.add("clearPreload")
+    }
+
+    override suspend fun setPreloadingEnabled(enabled: Boolean) {
+        calls.add("setPreloadingEnabled($enabled)")
+    }
+
+    override suspend fun closeCheckout() {
+        calls.add("closeCheckout")
+        closeCheckoutError?.let { throw it }
     }
 
     override suspend fun report(failure: String) {

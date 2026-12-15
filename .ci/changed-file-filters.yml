@@ -7,7 +7,6 @@ android:
   - &exclude-docs-directory '!**/docs/**'
 swift:
   - 'platforms/swift/**'
-  - 'ShopifyCheckoutKit.podspec'
   - *exclude-markdown
   - *exclude-docs-directory
 swiftLint:
@@ -19,8 +18,6 @@ swiftLint:
   - '.github/actions/setup-mint/**'
   - *exclude-markdown
   - *exclude-docs-directory
-swiftPodspec:
-  - '.github/workflows/swift-lint.yml'
 swiftApi:
   - '.github/workflows/breaking-changes.yml'
 reactNative:
@@ -33,8 +30,6 @@ reactNativeAndroid:
   - 'platforms/react-native/**'
   - '!platforms/react-native/ios/**'
   - '!platforms/react-native/sample/ios/**'
-  - '!platforms/react-native/sample/Gemfile'
-  - '!platforms/react-native/sample/Gemfile.lock'
   - '!platforms/react-native/test/rct-integration-app/**'
   - '!platforms/react-native/*.podspec'
   - *exclude-markdown

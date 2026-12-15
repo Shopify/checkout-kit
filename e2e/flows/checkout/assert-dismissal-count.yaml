@@ -1,0 +1,14 @@
+appId: ${E2E_APP_ID}
+---
+# Each sample counts the dismissal callbacks the kit sends for the checkouts the control link
+# presented, and shows the count as checkout-dismissed-<count>. Set E2E_DISMISSALS to the count
+# the test expects.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-dismissed-${E2E_DISMISSALS}"
+    timeout: 10000
+# A second callback for the same close would follow the first at once, so look again after
+# the screen settles.
+- waitForAnimationToEnd
+- assertVisible:
+    id: "checkout-dismissed-${E2E_DISMISSALS}"

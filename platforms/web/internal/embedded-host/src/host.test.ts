@@ -472,3 +472,348 @@ describe("Embedded Protocol host", () => {
     expect(options.onTeardown).toHaveBeenCalledOnce();
   });
 });
+
+describe("the host's startup events", () => {
+  /** A host whose handshakes, events and posts are recorded in one ordered list. */
+  function recorded(extra: Partial<HostOptions> = {}) {
+    const events: [kind: string, detail: unknown][] = [];
+    const { handshake } = extra;
+    const host = setup({
+      onStarted: vi.fn((number: number) => events.push(["started", number])),
+      onHandshakeSettled: (number, accepted) => events.push(["settled", { number, accepted }]),
+      onStartRefused: (number, refusal) => events.push(["refused", { number, refusal }]),
+      onSessionError: (error) => events.push(["session error", error]),
+      ...extra,
+      handshake: (params, number) => {
+        events.push(["handshake", number]);
+        return handshake?.(params, number);
+      },
+    });
+    host.source.postMessage.mockImplementation((message: unknown) => {
+      const members = Array.isArray(message) ? message : [message];
+      events.push([
+        "posted",
+        members.map((member: { id?: string; method?: string }) => member.method ?? member.id),
+      ]);
+      return host.posted.push(message);
+    });
+    return { ...host, events };
+  }
+
+  it("numbers each valid handshake when it asks for its answer, in arrival order", () => {
+    const { events, send } = recorded();
+
+    send(call("r1", "ep.ready_request"));
+    send(call("r2", "ep.ready_request"));
+
+    expect(events.filter(([kind]) => kind === "handshake")).toEqual([
+      ["handshake", 1],
+      ["handshake", 2],
+    ]);
+  });
+
+  it("asks for no answer and reports nothing for a ready request the peer rejects", () => {
+    const { events, send } = recorded();
+
+    send({ jsonrpc: "2.0", id: "r1", method: "ep.ready_request", params: "x" });
+    send({ jsonrpc: "2.0", method: "ep.ready_request", params: {} });
+
+    expect(events.filter(([kind]) => kind !== "posted")).toEqual([]);
+  });
+
+  it("settles an accepted handshake after its reply posts, then starts", () => {
+    const { events, send } = recorded();
+
+    send(call("r1", "ep.ready_request"));
+
+    expect(events).toEqual([
+      ["handshake", 1],
+      ["posted", ["r1"]],
+      ["settled", { number: 1, accepted: true }],
+      ["posted", ["ep.start_request"]],
+    ]);
+  });
+
+  it("settles a handshake whose answer waits only once that answer posts", async () => {
+    let release!: (fields: { credential?: string }) => void;
+    const { events, send } = recorded({
+      handshake: () => new Promise((resolve) => (release = resolve)),
+    });
+
+    send(call("r1", "ep.ready_request"));
+    await Promise.resolve();
+    expect(events).toEqual([["handshake", 1]]);
+
+    release({});
+    await vi.waitFor(() =>
+      expect(events.slice(1)).toEqual([
+        ["posted", ["r1"]],
+        ["settled", { number: 1, accepted: true }],
+        ["posted", ["ep.start_request"]],
+      ]),
+    );
+  });
+
+  it.each([
+    [
+      "throws InvalidParams (-32602)",
+      () => {
+        throw new InvalidParams();
+      },
+      -32602,
+    ],
+    ["rejects (-32603)", () => Promise.reject(new Error("no")), -32603],
+  ])(
+    "settles a handshake whose answer %s as not accepted, after its reply posts",
+    async (_, handshake, code) => {
+      const { events, posted, send } = recorded({
+        handshake: handshake as HostOptions["handshake"],
+      });
+
+      send(call("r1", "ep.ready_request"));
+
+      await vi.waitFor(() =>
+        expect(events.slice(1)).toEqual([
+          ["posted", ["r1"]],
+          ["settled", { number: 1, accepted: false }],
+        ]),
+      );
+      expect(posted).toEqual([
+        { jsonrpc: "2.0", id: "r1", error: expect.objectContaining({ code }) },
+      ]);
+    },
+  );
+
+  it("settles only the batch's newest handshake, after the batch posts, then starts once", () => {
+    const { events, send } = recorded();
+
+    send([call("r1", "ep.ready_request"), call("r2", "ep.ready_request")]);
+
+    expect(events).toEqual([
+      ["handshake", 1],
+      ["handshake", 2],
+      ["posted", ["r1", "r2"]],
+      ["settled", { number: 2, accepted: true }],
+      ["posted", ["ep.start_request"]],
+    ]);
+  });
+
+  it("settles a handshake only once every reply in its batch posts", async () => {
+    let answer!: (result: CommitResult) => void;
+    const { events, send } = recorded({
+      commit: () => new Promise<CommitResult>((resolve) => (answer = resolve)),
+    });
+
+    send([
+      call("r1", "ep.ready_request"),
+      call("c1", "ep.commit_request", { checkout: checkout("a") }),
+    ]);
+    await Promise.resolve();
+    expect(events).toEqual([["handshake", 1]]);
+
+    answer(ok({ checkout: checkout("a") }));
+    await vi.waitFor(() =>
+      expect(events.slice(1)).toEqual([
+        ["posted", ["r1", "c1"]],
+        ["settled", { number: 1, accepted: true }],
+        ["posted", ["ep.start_request"]],
+      ]),
+    );
+  });
+
+  it("settles only the newest handshake", async () => {
+    let release!: (fields: { credential?: string }) => void;
+    let calls = 0;
+    const { events, send } = recorded({
+      handshake: () => (++calls === 1 ? new Promise((resolve) => (release = resolve)) : undefined),
+    });
+
+    send(call("r1", "ep.ready_request"));
+    send(call("r2", "ep.ready_request"));
+    release({});
+    await vi.waitFor(() => expect(events).toContainEqual(["posted", ["r1"]]));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(events.filter(([kind]) => kind === "settled")).toEqual([
+      ["settled", { number: 2, accepted: true }],
+    ]);
+  });
+
+  it("numbers a handshake that arrives while an earlier one's answer waits after it", async () => {
+    let release!: (fields: { credential?: string }) => void;
+    let calls = 0;
+    const { events, send } = recorded({
+      handshake: () => (++calls === 1 ? new Promise((resolve) => (release = resolve)) : undefined),
+    });
+
+    send(call("r1", "ep.ready_request"));
+    send(call("r2", "ep.ready_request"));
+    send(call("r3", "ep.ready_request"));
+    release({});
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(events.filter(([kind]) => kind === "handshake")).toEqual([
+      ["handshake", 1],
+      ["handshake", 2],
+      ["handshake", 3],
+    ]);
+    expect(events.filter(([kind]) => kind === "settled")).toEqual([
+      ["settled", { number: 2, accepted: true }],
+      ["settled", { number: 3, accepted: true }],
+    ]);
+  });
+
+  it.each([
+    ["answered", { result: ok() }, ["started", 1]],
+    [
+      "refused",
+      { result: errorOf("unrecoverable") },
+      ["refused", { number: 1, refusal: errorOf("unrecoverable") }],
+    ],
+    [
+      "answered with a JSON-RPC error",
+      { error: { code: -32603, message: "No." } },
+      [
+        "refused",
+        { number: 1, refusal: refuse("start_failed", "The page did not start.", "unrecoverable") },
+      ],
+    ],
+  ])(
+    "reports an older handshake's start under its own number when it's %s after a newer handshake",
+    async (_, reply, expected) => {
+      const { events, send } = recorded();
+      send(call("r1", "ep.ready_request"));
+      send(call("r2", "ep.ready_request"));
+
+      send({ jsonrpc: "2.0", id: "kit-ep-1", ...reply });
+
+      await vi.waitFor(() =>
+        expect(events.filter(([kind]) => kind === "started" || kind === "refused")).toEqual([
+          expected,
+        ]),
+      );
+    },
+  );
+
+  it("reports the start the handshake led to as started when it's answered", async () => {
+    const { events, send } = recorded();
+    send(call("r1", "ep.ready_request"));
+    send(call("r2", "ep.ready_request"));
+
+    send({ jsonrpc: "2.0", id: "kit-ep-2", result: ok() });
+
+    await vi.waitFor(() =>
+      expect(events.filter(([kind]) => kind === "started" || kind === "refused")).toEqual([
+        ["started", 2],
+      ]),
+    );
+  });
+
+  it.each([
+    ["refused", errorOf("unrecoverable"), errorOf("unrecoverable")],
+    [
+      "refused with what isn't a well-formed refusal",
+      { ucp: { status: "error" } },
+      { ucp: { status: "error" } },
+    ],
+  ])(
+    "reports the start the handshake led to as refused, as the page sent it, when it's %s",
+    async (_, result, refusal) => {
+      const { events, options, send } = recorded();
+      send(call("r1", "ep.ready_request"));
+
+      send({ jsonrpc: "2.0", id: "kit-ep-1", result });
+
+      await vi.waitFor(() => expect(options.onTeardown).toHaveBeenCalledOnce());
+      expect(events.filter(([kind]) => kind === "started" || kind === "refused")).toEqual([
+        ["refused", { number: 1, refusal }],
+      ]);
+      expect(options.onNotifications).toHaveBeenCalledWith([
+        expect.objectContaining({
+          method: "ec.error",
+          params: expect.objectContaining({ error: refusal }),
+        }),
+      ]);
+    },
+  );
+
+  it("reports a start answered with a JSON-RPC error as refused with its own start_failed", async () => {
+    const { events, options, send } = recorded();
+    send(call("r1", "ep.ready_request"));
+
+    send({ jsonrpc: "2.0", id: "kit-ep-1", error: { code: -32603, message: "No." } });
+
+    await vi.waitFor(() => expect(options.onTeardown).toHaveBeenCalledOnce());
+    const refusal = refuse("start_failed", "The page did not start.", "unrecoverable");
+    expect(events.filter(([kind]) => kind === "started" || kind === "refused")).toEqual([
+      ["refused", { number: 1, refusal }],
+    ]);
+    expect(options.onNotifications).toHaveBeenCalledWith([
+      expect.objectContaining({
+        method: "ec.error",
+        params: expect.objectContaining({ error: refusal }),
+      }),
+    ]);
+  });
+
+  it("reports an unrecoverable ep.error as the page sent it, and not a recoverable one", () => {
+    const { events, send } = recorded();
+    const malformed = { messages: [{ severity: "unrecoverable" }] };
+
+    send(note("ep.error", { error: errorOf("recoverable") }));
+    send(note("ep.error", { error: malformed }));
+
+    expect(events.filter(([kind]) => kind === "session error")).toEqual([
+      ["session error", malformed],
+    ]);
+  });
+
+  it("reports no settled handshake once closed, though its answer came after", async () => {
+    const { events, host, posted, send } = recorded({ handshake: () => Promise.resolve({}) });
+    send(call("r1", "ep.ready_request"));
+
+    host.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(events.filter(([kind]) => kind !== "posted")).toEqual([["handshake", 1]]);
+    expect(posted).toEqual([]);
+  });
+
+  it("reports no session error once the owner closed it earlier in the same batch", () => {
+    const { events, host, send } = recorded({
+      handshake: () => {
+        host.close();
+        return undefined;
+      },
+    });
+
+    send([call("r1", "ep.ready_request"), note("ep.error", { error: errorOf("unrecoverable") })]);
+
+    expect(events.filter(([kind]) => kind === "session error")).toEqual([]);
+  });
+
+  it("still reports a start the page answered just before the owner closed it, with its number", async () => {
+    const { events, host, send } = recorded();
+    send(call("r1", "ep.ready_request"));
+    send({ jsonrpc: "2.0", id: "kit-ep-1", result: ok() });
+
+    host.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(events.filter(([kind]) => kind === "started" || kind === "refused")).toEqual([
+      ["started", 1],
+    ]);
+  });
+
+  it("reports no refused start once closed, though the page refused it just before", async () => {
+    const { events, host, options, send } = recorded();
+    send(call("r1", "ep.ready_request"));
+    send({ jsonrpc: "2.0", id: "kit-ep-1", result: errorOf("unrecoverable") });
+
+    host.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(events.filter(([kind]) => kind === "refused")).toEqual([]);
+    expect(options.onTeardown).not.toHaveBeenCalled();
+  });
+});

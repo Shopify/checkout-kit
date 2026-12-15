@@ -32,10 +32,26 @@ appId: ${E2E_APP_ID}
                 when:
                   true: ${!output.textFieldState.empty}
                 commands:
-                  - tapOn:
-                      text: "${LOCATOR}"
-                      focused: true
-                      point: "80%,75%"
+                  # Tap the focused field that read-focused-text-field.yaml read. On Android
+                  # that is the editable field inside the labelled container, not the label.
+                  - runFlow:
+                      when:
+                        platform: ios
+                      commands:
+                        - tapOn:
+                            text: "${LOCATOR}"
+                            focused: true
+                            point: "80%,75%"
+                  - runFlow:
+                      when:
+                        platform: android
+                      commands:
+                        - tapOn:
+                            focused: true
+                            childOf:
+                              containsChild:
+                                text: "${LOCATOR}"
+                            point: "80%,75%"
                   - eraseText: 100
                   - runFlow: read-focused-text-field.yaml
                   - assertTrue:

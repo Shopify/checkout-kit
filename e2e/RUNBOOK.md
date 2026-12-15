@@ -41,8 +41,12 @@ step's timeout; retries do not extend its wall-clock budget.
 
 Checkout flows share `flows/checkout/input-text.yaml`. It focuses the selected
 field, waits up to five seconds for the standard iOS keyboard, and reads the
-focused field before typing. A matching prefilled value is preserved. An existing
-different value is cleared and verified empty before replacement. The helper
+focused field before typing. Maestro copies an empty field's hint, which on
+Android can repeat the label, for example the field's name and its placeholder
+joined by a space; the helper treats that as empty. A matching prefilled value is
+preserved. An existing different value is cleared and verified empty before
+replacement: the helper taps the focused field it read, which on Android is the
+editable field inside the labelled container, not the label. The helper
 checks the complete accepted value and allows one refocus and replacement retry.
 These interaction retries are retained inside each flow's command artifacts;
 they are separate from suite retries.
@@ -58,9 +62,10 @@ keep their scrolling and keyboard dismissal behavior. Optional parameters are:
 | `MATCH_DIGITS=true` | Compare digits for formatted phone numbers. Other fields use exact matching. |
 | `EXPECT_SOFTWARE_KEYBOARD=false` | Skip the iOS software-keyboard check for hardware or custom keyboard tests; focused-field and accepted-value checks still apply. |
 
-Bitrise simulator workflows suppress and verify the standard keyboard's first-use
-Continuous Path introduction before installing the app. Local fresh simulators
-need the same fixture setup, or the introduction must be dismissed before testing.
+Bitrise simulator workflows and `scripts/run_local_e2e` suppress and verify the
+standard keyboard's first-use Continuous Path introduction before installing the
+app, with `e2e_prepare_ios_keyboard` in `scripts/bitrise_ci_helpers`. The
+introduction covers the keys, so the helper finds no Delete key.
 Keyboard onboarding is distinct from an absent keyboard that recovers on refocus.
 
 ## Failure triage
@@ -122,6 +127,18 @@ For `App crashed or stopped`, inspect process termination and crash evidence as
 well as the Maestro/XCTest logs. Describe a passing retry as an intermittent
 failure that recovered, and retain the original evidence while its cause remains
 unresolved.
+
+### An Android stand-in marker that the screenshot shows
+
+A stand-in test can fail on Android while it waits for a page marker, such as
+`stand-in-ready-answered` or `stand-in-sent-ec.start`, that the failure screenshot shows.
+Then look for the marker in the flow's `screen-hierarchy/` file. When the hierarchy does not
+have it, the WebView gave Maestro accessibility nodes that a later change did not reach
+([The stand-in checkout](README.md#the-stand-in-checkout)). On Android the page replaces its
+marker elements every half second, so a later read gets the marker. When no read gets it,
+check that the test does not set `androidWebViewHierarchy: devtools`: with that setting, the
+flow's `maestro.log` has `WebView hierarchy augmentation timed out` at each read. The device
+log shows what the kit received, such as `Received bridge message: method=ec.start`.
 
 ### Retain diagnostics for a local reproduction
 

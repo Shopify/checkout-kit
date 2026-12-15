@@ -4,6 +4,8 @@
 //
 // Docs: https://custom-elements-manifest.open-wc.org/analyzer/getting-started/
 
+import {cdnOnlySourceGlobs} from './scripts/components.mjs';
+
 // Each component's `register.ts` defines its element through the class's static
 // `register()` rather than a literal `customElements.define()` call, which the
 // analyzer can't follow. Re-create the definition export from the component's
@@ -13,6 +15,8 @@ function componentDefinitions() {
     name: 'checkout-kit:component-definitions',
     packageLinkPhase({customElementsManifest}) {
       const {modules} = customElementsManifest;
+      // A stable module order, by path, whatever order the analyzer found the files in.
+      modules.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
       for (const module of modules) {
         const component = module.path.match(/^components\/([^/]+)\/src\/register\.ts$/)?.[1];
         if (!component) continue;
@@ -53,7 +57,8 @@ function componentDefinitions() {
 
 export default {
   globs: ['components/*/src/**/*.ts'],
-  exclude: ['**/*.test.ts'],
+  // A CDN-only component isn't in the npm package, so its manifest leaves it out too.
+  exclude: ['**/*.test.ts', '**/experiments/**', ...cdnOnlySourceGlobs()],
   outdir: 'dist',
   packagejson: true,
   plugins: [componentDefinitions()],

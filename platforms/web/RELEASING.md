@@ -3,7 +3,7 @@
 This guide covers how to publish a new version of the web package to npm.
 
 The release flow mirrors the existing Android (`android-publish.yml`) and
-Swift (`swift-publish.yml`) workflows: a maintainer drafts a GitHub Release
+React Native (`rn-publish.yml`) workflows: a maintainer drafts a GitHub Release
 with a platform-prefixed tag, a workflow runs in a protected environment, and
 the package is published to npm with SLSA provenance.
 
@@ -249,6 +249,6 @@ pnpm pack --dry-run
 
 - Workflow: [`.github/workflows/web-publish.yml`](../../.github/workflows/web-publish.yml)
 - Pattern reference: [`.github/workflows/android-publish.yml`](../../.github/workflows/android-publish.yml),
-  [`.github/workflows/swift-publish.yml`](../../.github/workflows/swift-publish.yml)
+  [`.github/workflows/rn-publish.yml`](../../.github/workflows/rn-publish.yml)
 - npm Trusted Publishers docs: <https://docs.npmjs.com/trusted-publishers>
 - npm Provenance docs: <https://docs.npmjs.com/generating-provenance-statements>

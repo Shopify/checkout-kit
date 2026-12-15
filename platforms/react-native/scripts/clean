@@ -1,16 +1,11 @@
 #!/usr/bin/env bash
-# Removes generated directories, cleans the CocoaPods cache, and stops sccache.
+# Removes generated directories and stops sccache.
 # Each step runs even when an earlier step fails.
 # Usage: dev rn clean
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 cd "$SCRIPT_DIR/.."
-if (cd sample/ios && bundle exec pod --version >/dev/null 2>&1); then
-  (cd sample/ios && bundle exec pod cache clean --all)
-else
-  echo "Skipping CocoaPods cache clean (pod unavailable; run dev up first)"
-fi
 rm -rf test/rct-integration-app/Pods \
   test/rct-integration-app/RCTIntegrationApp.xcodeproj \
   test/rct-integration-app/RCTIntegrationApp.xcworkspace \

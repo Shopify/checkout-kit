@@ -555,10 +555,45 @@ class RunLocalE2ETest < Minitest::Test
     end
   end
 
+  # Bitrise suppresses the keyboard's first-use introduction too. It covers the keys, so the
+  # typing helper finds no Delete key.
+  def test_prepares_the_ios_simulator_keyboard_before_the_build
+    {
+      "react-native-ios" => ["keyboard synthetic-device", "build", "maestro synthetic-device ios"],
+      "swift-ios" => ["keyboard synthetic-device", "build", "maestro synthetic-device ios"],
+      "react-native-android" => ["build", "maestro synthetic-device android"]
+    }.each do |target, expected|
+      Dir.mktmpdir do |directory|
+        scripts = File.join(directory, "e2e/scripts")
+        FileUtils.mkdir_p(scripts)
+        File.write(File.join(scripts, "maestro_bin"), "#!/bin/bash\nexit 0\n")
+        File.write(File.join(scripts, "run_maestro"), %(#!/bin/bash\necho "maestro $E2E_DEVICE_ID $1"\n))
+        FileUtils.chmod("+x", Dir.glob("#{scripts}/*"))
+        output, error, status = Open3.capture3("bash", "-c", <<~'SH', "keyboard-test", RUNNER, directory, target)
+          source "$1"
+          REPO_ROOT="$2"
+          load_application_tags() { :; }
+          load_eligible_test_files() { :; }
+          load_enabled_tags() { :; }
+          validate_explicit_tags() { :; }
+          select_test_files() { RESOLVED_TEST_FILES=(tests/shared/launch-smoke.yaml); }
+          resolve_device() { DEVICE_ID=synthetic-device; }
+          e2e_prepare_ios_keyboard() { echo "keyboard $E2E_DEVICE_ID"; }
+          prepare_react_native_environment() { :; }
+          build_and_install() { echo build; }
+          main "$3"
+        SH
+
+        assert status.success?, "#{target}: #{error}"
+        assert_equal expected, output.lines.map(&:chomp), target
+      end
+    end
+  end
+
   def test_serves_the_stand_in_checkout_only_to_runs_that_open_it
     {
       ["tests/shared/launch-smoke.yaml"] => false,
-      ["tests/shared/launch-smoke.yaml", "tests/shared/stand-in-handshake.yaml"] => true
+      ["tests/shared/launch-smoke.yaml", "tests/shared/stand-in-reopen.yaml"] => true
     }.each do |selected, expected|
       _output, error, status = Open3.capture3("bash", "-c", <<~'SH', "stand-in-test", RUNNER, *selected)
         source "$1"
@@ -574,7 +609,7 @@ class RunLocalE2ETest < Minitest::Test
   def test_does_not_serve_the_stand_in_checkout_when_its_tag_is_excluded
     _output, error, status = Open3.capture3("bash", "-c", <<~'SH', "stand-in-excluded-test", RUNNER)
       source "$1"
-      RESOLVED_TEST_FILES=(tests/shared/stand-in-handshake.yaml)
+      RESOLVED_TEST_FILES=(tests/shared/stand-in-reopen.yaml)
       EXCLUDE_TAGS=stand-in
       selected_tests_use_stand_in
     SH

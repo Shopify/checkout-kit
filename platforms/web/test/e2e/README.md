@@ -44,8 +44,8 @@ cover the `ec.ready` handshake, public `start`/`update`/`complete` events and
 snapshots (including delivery changes from `ec.fulfillment.change`), window delegation (including `mailto:`/`tel:` links and rejected schemes),
 and terminal errors. The lifecycle spec covers closing `<shopify-checkout>` with Escape or by
 closing the checkout window, opening it again after a close, calling `open()` while checkout is
-open, retrying a blocked popup from the overlay, and opening checkout after an invalid URL or a
-terminal error. The Universal Checkout protocol
+open, retrying a blocked popup from the overlay, opening checkout after an invalid URL or a
+terminal error, and the events the page gets after checkout opens again. The Universal Checkout protocol
 spec checks that Kit answers every batched `ec.ready` request and covers per-shop
 `start`/`update`/`complete` entries, an ejected shop's `error` alongside a sibling's
 completion, and host-owned closing. The Universal Checkout presentation spec covers
@@ -76,9 +76,16 @@ entry is retried with a fresh query string.
 - `tests/synthetic/presentation.spec.ts` uses blank popups to isolate presentation behavior.
 - `tests/synthetic/overlay-refocus.spec.ts` checks that clicks on the overlay, but not on its
   buttons or on content a page slots in, ask the checkout window to come back to the front.
+- `tests/synthetic/overlay-phone.spec.ts` emulates 390 and 432 px phones, on pages that fit the
+  screen or are wider than it, with and without CSS zoom, also a zoom in a closed shadow root that
+  the page slots the element into, and in a browser without `Element.currentCSSZoom`, as Safari is.
+  It checks that the blocked overlay
+  covers the screen the buyer scrolled to, also after the buyer zooms in and moves the screen,
+  with Open checkout and Close on it and working by touch. It also checks that the overlay of an
+  element that the page moves into a frame covers the frame.
 - `tests/synthetic/protocol.spec.ts` exercises cross-origin protocol exchanges and public events.
 - `tests/synthetic/lifecycle.spec.ts` covers how `<shopify-checkout>` closes, reopens, retries
-  a blocked popup, and opens again after a failure.
+  a blocked popup and opens again after a failure, and the events the page gets after a reopen.
 - `tests/synthetic/appearance.spec.ts` checks that each `appearance` reaches the popup URL.
 - `tests/synthetic/allowed-origins.spec.ts` moves checkout to a second origin and checks
   that `allowed-origins` decides whether its messages reach the host page.

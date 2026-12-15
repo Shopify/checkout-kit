@@ -1,0 +1,15 @@
+appId: ${E2E_APP_ID}
+---
+# Presents the stand-in checkout for E2E_STAND_IN_SCENARIO and E2E_STAND_IN_PARAMS, waits until
+# the kit answered its handshake, checks which request loaded the page, and closes it.
+# Set E2E_STAND_IN_LOADED_BY to `preload` when the kit must show the page of its preload, or to
+# `present` when the kit must load the page again as checkout opens.
+- runFlow: present.yaml
+# The page shows this marker only after the kit answered ec.ready with a success status.
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+# The stand-in server writes on the page whether the kit's preload request loaded it.
+- assertVisible: "^stand-in-loaded-by-${E2E_STAND_IN_LOADED_BY}$"
+- runFlow: ../checkout/close.yaml
+- runFlow: ../checkout/assert-dismissed.yaml

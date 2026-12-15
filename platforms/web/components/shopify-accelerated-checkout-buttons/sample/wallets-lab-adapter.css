@@ -1,0 +1,99 @@
+/*
+ * The lab's fixture wallets. The layout approximates the real wallet buttons' sizes, wrapping and
+ * styling properties so the lab looks like a store, but nothing checks it against the real
+ * buttons, so it can drift from them. Check real layout on a store.
+ */
+.fixture-wallets {
+  container: fixture-wallets / inline-size;
+}
+.fixture-wallet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
+  column-gap: 10px;
+  row-gap: var(--shopify-accelerated-checkout-row-gap, 8px);
+  width: 100%;
+}
+.fixture-wallet-grid--vertical {
+  grid-template-columns: 1fr;
+}
+.fixture-wallet {
+  box-sizing: border-box;
+  min-width: 0;
+  block-size: clamp(
+    25px,
+    var(
+      --shopify-accelerated-checkout-button-inline-size,
+      var(--shopify-accelerated-checkout-button-block-size, 42px)
+    ),
+    55px
+  );
+  border: 0;
+  border-radius: var(--shopify-accelerated-checkout-button-border-radius, 4px);
+  box-shadow: var(--shopify-accelerated-checkout-button-box-shadow, none);
+  background: #202223;
+  color: white;
+  font:
+    600 0.9rem/1 system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.fixture-wallet-grid--vertical .fixture-wallet {
+  block-size: clamp(25px, var(--shopify-accelerated-checkout-button-block-size, 54px), 55px);
+}
+@container fixture-wallets (width < 210px) {
+  .fixture-wallet-grid--multiple {
+    grid-template-columns: 1fr;
+  }
+}
+@container fixture-wallets (210px <= width) and (width < 320px) {
+  .fixture-wallet-grid--multiple:not(.fixture-wallet-grid--vertical):is(
+      [data-slot-count="3"],
+      [data-slot-count="5"]
+    )
+    > .fixture-wallet:last-child {
+    grid-column: 1 / -1;
+    justify-self: var(--shopify-accelerated-checkout-inline-alignment, center);
+    width: calc((100% - 10px) / 2);
+  }
+}
+@container fixture-wallets (320px <= width) and (width < 430px) {
+  .fixture-wallet-grid--multiple:not(.fixture-wallet-grid--vertical)[data-slot-count="4"] {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@container fixture-wallets (320px <= width) and (width < 540px) {
+  .fixture-wallet-grid--multiple:not(.fixture-wallet-grid--vertical)[data-slot-count="5"] {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  .fixture-wallet-grid--multiple:not(.fixture-wallet-grid--vertical)[data-slot-count="5"]
+    > .fixture-wallet {
+    grid-column: span 2;
+  }
+  .fixture-wallet-grid--multiple:not(.fixture-wallet-grid--vertical)[data-slot-count="5"]
+    > .fixture-wallet:nth-child(4) {
+    grid-column: 2 / span 2;
+  }
+}
+@container fixture-wallets (430px <= width) and (width < 650px) {
+  .fixture-wallet-grid--multiple:not(.fixture-wallet-grid--vertical)[data-slot-count="6"] {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.fixture-wallet:hover {
+  background: #333638;
+}
+.fixture-wallet:focus-visible {
+  outline: 3px solid #2c6ecb;
+  outline-offset: 2px;
+}
+.fixture-wallet[disabled] {
+  cursor: wait;
+  opacity: 0.58;
+}
+.fixture-wallet-status {
+  margin: 0.65rem 0 0;
+  color: #4a4e52;
+  font:
+    500 0.78rem/1.4 system-ui,
+    sans-serif;
+}

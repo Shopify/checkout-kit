@@ -10,6 +10,7 @@ export type CheckoutErrorCode =
   | "cart_expired"
   | "cart_completed"
   | "invalid_cart"
+  | "embedded_checkout_unavailable"
   | "unknown";
 
 /** A checkout error with a stable reason and a diagnostic description. */
@@ -74,12 +75,23 @@ export function classifyTerminalError(protocolError: ErrorResponse): {
   const reason = terminalErrorReason(representative?.code);
   return {
     error: {
-      code: reason === "unrecoverable_failure" ? "unknown" : reason,
+      code: checkoutErrorCode(reason),
       message:
         typeof content === "string" && content.trim() !== "" ? content : UNKNOWN_ERROR_MESSAGE,
     },
     reason,
   };
+}
+
+function checkoutErrorCode(reason: TelemetryErrorReason): ProtocolCheckoutErrorCode {
+  switch (reason) {
+    case "killswitch_enabled":
+      return "embedded_checkout_unavailable";
+    case "unrecoverable_failure":
+      return "unknown";
+    default:
+      return reason;
+  }
 }
 
 function isErrorMessage(value: unknown): value is ErrorMessage {
@@ -104,6 +116,7 @@ function terminalErrorReason(value: unknown): TelemetryErrorReason {
     case "cart_completed":
     case "unrecoverable_failure":
     case "invalid_cart":
+    case "killswitch_enabled":
       return code;
     default:
       return "unknown";

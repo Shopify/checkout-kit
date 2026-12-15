@@ -21,7 +21,10 @@ private interface CheckoutTelemetryClient : CheckoutTelemetryRecording {
     fun shutdown()
 }
 
-private class DefaultCheckoutTelemetryRecorder(context: Context) : CheckoutTelemetryClient {
+private class DefaultCheckoutTelemetryRecorder(
+    context: Context,
+    exporterFactory: OtlpExporterFactory?,
+) : CheckoutTelemetryClient {
     private val telemetry = CheckoutKitTelemetry(
         sdkVersion = BuildConfig.SDK_VERSION,
         context = context,
@@ -30,6 +33,7 @@ private class DefaultCheckoutTelemetryRecorder(context: Context) : CheckoutTelem
         } else {
             TelemetryPlatform.Android
         },
+        exporterFactory = exporterFactory,
     ).also { it.start() }
 
     override fun recordError(metric: TelemetryErrorMetric) = telemetry.recordError(metric)
@@ -75,6 +79,9 @@ internal object CheckoutTelemetry {
     @Volatile
     private var recorderOverride: CheckoutTelemetryRecording? = null
 
+    @Volatile
+    private var exporterFactoryOverride: OtlpExporterFactory? = null
+
     fun recorder(context: Context): CheckoutTelemetryRecording {
         if (!ShopifyCheckout.configuration.telemetry.enabled) {
             return NoOpCheckoutTelemetryRecorder
@@ -87,7 +94,7 @@ internal object CheckoutTelemetry {
             } else {
                 recorderOverride
                     ?: configuredRecorder
-                    ?: runCatching { DefaultCheckoutTelemetryRecorder(context) }
+                    ?: runCatching { DefaultCheckoutTelemetryRecorder(context, exporterFactoryOverride) }
                         .getOrNull()
                         ?.also { configuredRecorder = it }
                     ?: NoOpCheckoutTelemetryRecorder
@@ -104,6 +111,11 @@ internal object CheckoutTelemetry {
 
     fun overrideRecorderForTesting(recorder: CheckoutTelemetryRecording?) {
         recorderOverride = recorder
+    }
+
+    /** The default recorder that the SDK creates next uses [factory] for its exporter. */
+    fun overrideExporterForTesting(factory: OtlpExporterFactory?) {
+        exporterFactoryOverride = factory
     }
 
     fun errorCode(errorCode: Int?): TelemetryErrorCode = when (errorCode) {

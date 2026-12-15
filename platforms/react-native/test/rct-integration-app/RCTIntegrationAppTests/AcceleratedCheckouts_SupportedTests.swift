@@ -1,8 +1,9 @@
+@testable import CheckoutKitReactNativeSwift
 import Foundation
 import PassKit
 import React
-@testable import RNShopifyCheckoutKit
-@testable import ShopifyCheckoutKit
+@testable import ShopifyAcceleratedCheckouts
+import ShopifyCheckoutKit
 import SwiftUI
 import XCTest
 

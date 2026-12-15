@@ -5,6 +5,7 @@ flows:
 excludeTags:
   - flaky
   - wip
+  - stand-in
 
 platform:
   ios:

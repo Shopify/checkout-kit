@@ -379,6 +379,31 @@ class PreloadObservabilityTest {
     }
 
     @Test
+    fun `changing carts reuses only the replacement preload`() {
+        val firstUrl = "$url?cart=first"
+        val secondUrl = "$url?cart=second"
+        CheckoutService.preload(firstUrl, activity, webMessageTransport)
+        ShadowLooper.shadowMainLooper().idle()
+        val first = CheckoutWebView.cachedPreloadViewForTesting()!!
+        first.onEmbeddedCheckoutReady()
+
+        CheckoutService.preload(secondUrl, activity, webMessageTransport)
+        ShadowLooper.shadowMainLooper().idle()
+        val second = CheckoutWebView.cachedPreloadViewForTesting()!!
+        second.onEmbeddedCheckoutReady()
+        ShadowLooper.shadowMainLooper().idle()
+
+        assertThat(shadowOf(first).wasDestroyCalled()).isTrue()
+        assertThat(CheckoutWebView.checkoutViewFor(secondUrl, activity, webMessageTransport)).isSameAs(second)
+        assertThat(shadowOf(second).lastLoadedUrl).contains("cart=second")
+
+        val fresh = CheckoutWebView.checkoutViewFor(firstUrl, activity, webMessageTransport)
+        ShadowLooper.shadowMainLooper().idle()
+        assertThat(fresh).isNotSameAs(first).isNotSameAs(second)
+        assertThat(shadowOf(fresh).lastLoadedUrl).contains("cart=first")
+    }
+
+    @Test
     fun `take with different key transitions displaced preload to idle`() {
         val otherUrl = "https://checkout.shopify.com/cart/999"
         val preload = CheckoutService.preload(url, activity, webMessageTransport)!!
@@ -504,7 +529,7 @@ class PreloadObservabilityTest {
     }
 
     @Test
-    fun `http error transitions cached preload to failed`() {
+    fun `http error fails the preload and presenting the same URL loads a fresh checkout`() {
         val preload = CheckoutService.preload(url, activity, webMessageTransport)!!
         ShadowLooper.shadowMainLooper().idle()
         val view = CheckoutWebView.cachedPreloadViewForTesting()!!
@@ -528,6 +553,12 @@ class PreloadObservabilityTest {
                     "HTTP response returned status code 500.",
                 ),
             )
+
+        val fresh = CheckoutWebView.checkoutViewFor(url, activity, webMessageTransport)
+        ShadowLooper.shadowMainLooper().idle()
+        assertThat(fresh).isNotSameAs(view)
+        assertThat(fresh.isPreloadRequest).isFalse()
+        assertThat(shadowOf(fresh).lastLoadedUrl).startsWith(url)
     }
 
     @Test

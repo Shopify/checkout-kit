@@ -1,0 +1,36 @@
+appId: ${E2E_APP_ID}
+name: The stand-in checkout opens again after it closed
+tags:
+  - checkout-lifecycle
+  - full
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "1"
+
+# The second checkout loads a new page, which answers the handshake again.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "2"

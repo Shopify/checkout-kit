@@ -7,6 +7,9 @@ declare const CHECKOUT_KIT_PACKAGE_VERSION: string;
 declare const CHECKOUT_KIT_SHOPIFY_CHECKOUT_CHUNK: string | undefined;
 declare const CHECKOUT_KIT_SHOPIFY_UNIVERSAL_CHECKOUT_CHUNK: string | undefined;
 declare const CHECKOUT_KIT_SHOP_PAY_CHUNK: string | undefined;
+declare const CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK: string | undefined;
+// The CDN channel the build is for (components.json). Unset outside the CDN build.
+declare const CHECKOUT_KIT_CDN_CHANNEL: string | undefined;
 
 /**
  * The Checkout Kit version this loader was built from.
@@ -23,18 +26,27 @@ interface ComponentSource {
   url: string | undefined;
 }
 
-export const supportedComponents = [
-  "shopify-checkout",
-  "shopify-universal-checkout",
-  "shop-pay",
-] as const;
+// Components on the `unstable` channel only (components.json). In other builds this folds to
+// `false`, so their names and imports leave the loader entirely.
+const UNSTABLE_CHANNEL =
+  typeof CHECKOUT_KIT_CDN_CHANNEL === "string" && CHECKOUT_KIT_CDN_CHANNEL === "unstable";
 
-export type CheckoutKitComponent = (typeof supportedComponents)[number];
+const stableComponents = ["shopify-checkout", "shopify-universal-checkout", "shop-pay"] as const;
+const unstableOnlyComponents = ["shopify-accelerated-checkout-buttons"] as const;
+
+export const supportedComponents: readonly CheckoutKitComponent[] = UNSTABLE_CHANNEL
+  ? [...stableComponents, ...unstableOnlyComponents]
+  : stableComponents;
+
+export type CheckoutKitComponent =
+  | (typeof stableComponents)[number]
+  | (typeof unstableOnlyComponents)[number];
 
 // This is the CDN component manifest. Each promoted component adds a supported
 // name and one static registration import here. Keeping imports static lets
-// Vite emit a separate, content-hashed chunk for every component.
-const componentSources: Record<CheckoutKitComponent, ComponentSource> = {
+// Vite emit a separate, content-hashed chunk for every component. An `unstable`-only
+// component's entry exists only in `unstable` builds.
+const componentSources: Partial<Record<CheckoutKitComponent, ComponentSource>> = {
   "shopify-checkout": {
     load: () => import("@shopify/checkout-kit-checkout/register"),
     url:
@@ -53,6 +65,17 @@ const componentSources: Record<CheckoutKitComponent, ComponentSource> = {
     load: () => import("@shopify/checkout-kit-shop-pay/register"),
     url: typeof CHECKOUT_KIT_SHOP_PAY_CHUNK === "string" ? CHECKOUT_KIT_SHOP_PAY_CHUNK : undefined,
   },
+  ...(UNSTABLE_CHANNEL
+    ? {
+        "shopify-accelerated-checkout-buttons": {
+          load: () => import("@shopify/checkout-kit-accelerated-checkout-buttons/register"),
+          url:
+            typeof CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK === "string"
+              ? CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK
+              : undefined,
+        },
+      }
+    : {}),
 };
 
 const MAX_ATTEMPTS = 3;
@@ -126,7 +149,9 @@ async function loadAndRemember(name: CheckoutKitComponent) {
 }
 
 async function loadWithRetries(name: CheckoutKitComponent) {
-  const source: ComponentSource = componentSources[name];
+  const source = componentSources[name];
+  // `toComponentName` already rejected names this build has no entry for.
+  if (!source) throw new Error(`Unsupported Checkout Kit component: ${name}`);
   let lastError: unknown;
   retrySequence += 1;
   const sequence = `${Date.now().toString(36)}-${retrySequence}`;

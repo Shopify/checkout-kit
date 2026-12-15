@@ -25,7 +25,7 @@
 
 - [ ] I've reviewed the generated `CHANGELOG.md` entry
 - [ ] I've updated the platform's installation snippets and the root README version table
-- [ ] React Native: I've regenerated both React Native `Podfile.lock` files without `--local`
+- [ ] React Native: committed SwiftPM `Package.resolved` pins match `checkoutKit.nativeSdkVersions.ios`
 
 </details>
 
@@ -42,7 +42,8 @@
 <summary>Adopting new native SDK or protocol versions?</summary>
 
 - [ ] Android: the ECP version in `embeddedCheckoutProtocolAndroid` is published, and normal Android CI passes against it
-- [ ] React Native: updated `checkoutKit.nativeSdkVersions` pins are available on Maven Central/CocoaPods
+- [ ] React Native: updated `checkoutKit.nativeSdkVersions` pins are available on Maven Central/SwiftPM
+- [ ] React Native: `checkoutKit.nativeSdkVersions.ios` stays at `4.2.0`, the last CocoaPods release, until the wrapper's CocoaPods compatibility policy is decided
 - [ ] React Native: normal RN Android tests and the sample build pass against the published SDK, without `--local` or `USE_LOCAL_SDK=1`
 
 </details>

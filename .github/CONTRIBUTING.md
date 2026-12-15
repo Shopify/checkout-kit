@@ -31,6 +31,18 @@ When in doubt about whether we will be interested in including a new feature, pl
 
 **NOTE**: Issues that have not been active for 30 days will be marked as stale, and subsequently closed after a further 7 days of inactivity.
 
+## Experiments and incubation
+
+Experiments are optional, public-safe behavior. Their source, tests, and
+contribution documentation may be public, but their implementation is excluded
+from normal production builds until the feature graduates. For Web, use a
+compile-time flag that defaults to false and an explicit preview build.
+
+Incubating work is confidential and must never land in the public repository or
+its artifacts while incubating. A disabled experiment flag is not a way to
+publish confidential source. Incubation must end through a separate promotion
+review before any reviewed public-safe code is contributed here.
+
 ## How to contribute (general flow)
 
 1. Fork the repo and branch off of `main`.
@@ -276,7 +288,10 @@ The version declarations have different jobs. The Android catalog is
    merging. Follow [the RN release steps](#releasing-a-new-react-native-version)
    to publish the npm package. RN resolves ECP transitively through Kit; it does
    not need a separate ECP version pin. Update the iOS pin only when needed, after
-   the required Swift release is available on CocoaPods.
+   the required Swift release is available through SwiftPM. `4.2.0` is the last
+   Swift release on CocoaPods Trunk, and the package still ships
+   `RNShopifyCheckoutKit.podspec`: decide the wrapper's CocoaPods compatibility
+   policy before you move the iOS pin past `4.2.0`.
 
 This is a dependency waterfall, not a requirement to release every package every
 time. An Android-only fix can retain its ECP pin and start at stage 2. An RN-only
@@ -355,10 +370,9 @@ This snapshot build disables interface verification and treats warnings as warni
 
 Maintainers prepare the release pull request with `pnpm changeset swift version`.
 It sets the version in `platforms/swift/package.json`, then copies it to
-`platforms/swift/Sources/ShopifyCheckout/ShopifyCheckoutKit.swift`,
-`platforms/swift/Sources/ShopifyCheckout/MetaData.swift`, and
-`ShopifyCheckoutKit.podspec` (at the repo root). In that pull request, update the
-root `README.md` version table and the SwiftPM/CocoaPods snippets and version callouts
+`platforms/swift/Sources/ShopifyCheckout/ShopifyCheckoutKit.swift` and
+`platforms/swift/Sources/ShopifyCheckout/MetaData.swift`. In that pull request, update the
+root `README.md` version table and the SwiftPM snippets and version callouts
 in `platforms/swift/README.md`. See [Versions and release notes](#versions-and-release-notes).
 
 All Swift version declarations must match exactly. Supported release versions are `X.Y.Z` and prerelease versions are `X.Y.Z-{alpha|beta|rc}.N`.
@@ -369,7 +383,7 @@ Once merged, run the [Release package workflow](../../actions/workflows/release.
 2. Enter the expected version. The workflow reads the SDK version from the checked-in files and fails if the typed version does not match.
 3. Select `Dry run` first to review the release plan without creating a release.
 4. Rerun with `Draft release` to create a draft GitHub Release with generated release notes and the bare semver tag (e.g. `4.0.1`) for human review.
-5. Publish the draft release when ready. Publishing the draft kicks off the [Swift publish workflow](../../actions/workflows/swift-publish.yml), which publishes the new version to CocoaPods.
+5. Publish the draft release when ready. Publishing the tag makes the new version available to Swift Package Manager.
 
 ---
 
@@ -486,7 +500,7 @@ The React Native package reads its published native SDK dependency versions from
 }
 ```
 
-When updating the Swift or Android SDK version that React Native should consume, update the matching `checkoutKit.nativeSdkVersions` entry in this package file after the native SDK version has been published. These values drive `RNShopifyCheckoutKit.podspec` for iOS and the module/sample Gradle dependencies for Android, so they must stay aligned with the published native SDK versions used by the React Native release. Android CI uses the published Maven artifact by default, so `nativeSdkVersions.android` must reference a `com.shopify:checkout-kit` version that is already available from Maven Central.
+When updating the Swift or Android SDK version that React Native should consume, update the matching `checkoutKit.nativeSdkVersions` entry in this package file after the native SDK version has been published. These values drive `RNShopifyCheckoutKit.podspec` for iOS and the module/sample Gradle dependencies for Android, so they must stay aligned with the published native SDK versions used by the React Native release. CocoaPods Trunk has no Swift SDK after `4.2.0`, so `platforms/react-native/scripts/check-swiftpm-pin.mjs` fails while the package ships the podspec and `nativeSdkVersions.ios` is past `4.2.0`. Android CI uses the published Maven artifact by default, so `nativeSdkVersions.android` must reference a `com.shopify:checkout-kit` version that is already available from Maven Central.
 
 For coordinated native and React Native releases, publish Android and Swift first, then update these React Native native SDK version pointers and publish React Native.
 
@@ -510,8 +524,8 @@ If you did _not_ intend to change public API and `api:check` is failing, the dif
 
 Maintainers prepare the release pull request with
 `pnpm changeset react-native version`. It bumps the `version` in
-`platforms/react-native/package.json`. Before merging it, regenerate both React
-Native `Podfile.lock` files without `--local`. See
+`platforms/react-native/package.json`. Keep the committed SwiftPM
+`Package.resolved` pins aligned with `checkoutKit.nativeSdkVersions.ios`. See
 [Versions and release notes](#versions-and-release-notes).
 
 Update `checkoutKit.nativeSdkVersions` to newly published native SDK versions in

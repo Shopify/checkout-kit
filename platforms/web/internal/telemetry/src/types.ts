@@ -24,6 +24,7 @@ export type TelemetryErrorReason =
   | 'cart_expired'
   | 'cart_completed'
   | 'invalid_cart'
+  | 'killswitch_enabled'
   | 'unrecoverable_failure'
   | 'unknown';
 

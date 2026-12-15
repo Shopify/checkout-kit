@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Changesets only writes package.json. Copy native manifest versions into the
 // existing SDK declarations (and the Swift user-agent test fixture).
-// --check verifies them without writing. Docs and CocoaPods locks stay manual.
+// --check verifies them without writing. Docs stay manual.
 // The API's optional platform scopes native writes; omitted means all platforms.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
@@ -9,7 +9,6 @@ import {fileURLToPath} from 'node:url';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const VERSION_FILES = [
-  ['swift', 'ShopifyCheckoutKit.podspec', /(^\s*s\.version\s*=\s*")[^"]+(?=")/gm],
   ['swift', 'platforms/swift/Sources/ShopifyCheckout/ShopifyCheckoutKit.swift', /(^public let version = ")[^"]+(?=")/gm],
   ['swift', 'platforms/swift/Sources/ShopifyCheckout/MetaData.swift', /(^\s*package static let version = ")[^"]+(?=")/gm],
   ['swift', 'platforms/swift/Tests/ShopifyCheckoutTests/UserAgentTests.swift', /("ShopifyCheckoutKit\/)[^ "\n]+(?= \()/g],

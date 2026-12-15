@@ -10,6 +10,7 @@
   },
   "rules": {
     "eslint/no-console": "error",
+    "eslint/no-underscore-dangle": ["error", {"allow": ["__CHECKOUT_EXPERIMENT_INLINE__"]}],
     "eslint/no-unused-vars": "off",
     "typescript/no-unused-vars": "error",
     "typescript/consistent-type-imports": "error",
@@ -25,8 +26,13 @@
   "ignorePatterns": [
     "dist/**",
     "sample/dist/**",
+    "sample/dist-cdn/**",
+    "sample/dist-experimental/**",
     "coverage/**",
-    "node_modules/**"
+    "node_modules/**",
+    "components/*/api/**",
+    "components/*/build/**",
+    "components/*/dist/**"
   ],
   "overrides": [
     {

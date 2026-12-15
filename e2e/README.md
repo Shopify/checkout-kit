@@ -105,8 +105,7 @@ new or quarantined flows to run before they join a default or tag-selected run.
 They must still belong to the shared namespace or the target application's
 namespace. Tags and files form a union, so the last example runs both launch and
 preload coverage. `--exclude-tags` adds exclusions requested explicitly for that
-invocation. `flaky` and `wip` are excluded from automatic and tag-selected runs
-by default.
+invocation. Automatic and tag-selected runs exclude `flaky`, `wip` and `stand-in`.
 
 With several simulators or emulators running, `--device ID` picks the device
 that the command builds for, installs on and tests on. On iOS, `ID` is the UDID
@@ -131,13 +130,17 @@ Every test declares tags from this taxonomy.
 
 | Group | Tags | Rule |
 |---|---|---|
-| Coverage | `launch`, `cart`, `checkout-presentation`, `checkout-completion`, `buyer-identity`, `account`, `preload`, `handshake` | Exactly one per test |
+| Coverage | `launch`, `cart`, `checkout-presentation`, `checkout-lifecycle`, `checkout-completion`, `buyer-identity`, `account`, `preload`, `events`, `failures`, `settings` | Exactly one per test |
 | Cost tier | `smoke`, `full` | Exactly one per test |
 | Stand-in | `stand-in` | On every test that opens the [stand-in checkout](#the-stand-in-checkout) |
+| Swift and Kotlin only | `swift-kotlin-only` | On a shared test that the React Native rows exclude in `config/matrix.yml`, because a React Native test covers its behaviour. `COVERAGE.md` shows each cell that the React Native test leaves open |
 | Quarantine | `flaky`, `wip` | Excluded by default, in `config.yaml` |
 
 A coverage tag names the primary behavior whose regression the test detects,
-not every application surface the flow happens to traverse.
+not every application surface the flow happens to traverse. `checkout-presentation`
+opens real checkout from the cart. `checkout-lifecycle` opens the stand-in checkout to
+check how the kit opens and closes it: each way to close it, opening it again, opening
+it while it is open, and the dismissal callback the app receives.
 
 Every command calls `scripts/run_local_e2e`, which selects the device, builds
 and installs the target, and then calls `scripts/run_maestro`. React Native Android
@@ -159,15 +162,53 @@ The samples share one command channel: a deep link on the app's own scheme.
 
 The scheme equals the app id on all four targets, so `scripts/run_maestro` derives
 `E2E_CONTROL_LINK` rather than taking it as an argument. Commands are `reset`,
-`cart`, `signIn` and `standIn`. Each sample parses the link in its own E2E folder and
-runs the command through one `E2EController`, so sample code that merchants read holds
+`cart`, `signIn`, `standIn`, `preloadStandIn`, `clearPreload`, `preloading` and
+`close`. Each sample parses the link in its own E2E folder and runs the command
+through one `E2EController`, so sample code that merchants read holds
 a single hook.
 
 `standIn?scenario=<steps>&port=<port>` presents checkout at the
 [stand-in checkout](#the-stand-in-checkout),
 `https://localhost:<port>/checkout?scenario=<steps>`. Both parameters are optional:
-`scenario` defaults to `ready` and `port` to 8456. The Swift and Kotlin samples support
-it so far.
+`scenario` defaults to `ready` and `port` to 8456. The Swift, Kotlin and React Native
+samples support it. Two more optional parameters add to the URL: `cart=<token>` stands
+for the cart the checkout belongs to, so a different token is a different checkout URL,
+as a changed cart is; `preloadStatus=<400-599>` makes the stand-in answer a preload
+request for that URL with that HTTP status.
+
+The Swift and Kotlin samples accept two more parameters for simulating failures.
+
+- `status=<400-599>` adds `&status=<status>` to the URL, and the stand-in answers the
+  checkout page request with that HTTP status.
+- `badUrl` presents a URL that the kit must refuse: `insecure` uses `http:`, `malformed`
+  has no host, and `empty` is an empty string. The Swift kit takes a `URL`, which cannot
+  be empty, so only the Kotlin sample accepts `empty`.
+
+The Swift, Kotlin and React Native samples also take these preload commands:
+
+| Command | What the app does |
+|---|---|
+| `preloadStandIn?<standIn parameters>` | Passes the URL that `standIn` presents for the same parameters to the kit's preload, and shows the preload markers |
+| `clearPreload` | Calls the kit's `clearPreload` |
+| `preloading?enabled=<true\|false>` | Turns its own preloading setting on or off, as its settings screen does |
+
+Use `flows/app/send-control-link.yaml` to send these commands.
+
+`close` closes the presented checkout from app code. The Kotlin sample calls `dismiss()` on the
+`CheckoutHandle` that the kit returned when it presented checkout. The React Native sample calls
+`dismiss()` from `useShopifyCheckout`. The Swift sample does not support it, because the Swift kit
+has no API to close checkout: a Swift app dismisses its own presentation.
+
+In the Swift and Kotlin samples, `standIn` also takes Checkout Kit settings, which the
+sample applies to the kit before it presents checkout. `preloadStandIn` does not take
+them. A setting that the link leaves out keeps the app's own value, and a link with no
+settings leaves the kit's configuration alone, because a change clears its preload:
+
+| Parameter | Kit setting |
+|---|---|
+| `appearance` | `light`, `dark` or `automatic` for the app appearance with that colour scheme, or `storefront` |
+| `title` | The sheet title |
+| `allowedOrigins` | Comma separated origins that may send checkout messages |
 
 The link goes to an app that already runs. A stopped app would need a second entry
 point on every platform, because iOS delivers a cold-start URL through the scene
@@ -190,18 +231,45 @@ order:
 |---|---|
 | `ready` | Nothing after the handshake |
 | `start` | Sends `ec.start` |
-| `change` | Sends `ec.line_items.change` with a quantity of 2 |
-| `complete` | Sends `ec.complete` with an order |
+| `change` | Sends `ec.line_items.change` with a quantity of 2 and a total of 4000 |
+| `totals` | Sends `ec.totals.change` with the total 500 lower |
+| `fulfillment` | Sends `ec.fulfillment.change` with the selected destination `destination_1` |
+| `messages` | Sends `ec.messages.change` with a warning whose code is `inventory_updated` |
+| `complete` | Sends `ec.complete` with the order `order_test_1` |
 | `error` | Sends an unrecoverable `ec.error` |
 | `openLink` | Sends `ec.window.open_request` and shows the kit's answer |
+| `goOffline` | Asks the server to refuse connections for 2 seconds, then reloads, so the load fails as it does with no network |
+| `endWebContent` | Asks the server to end the process that renders the page |
+| `otherOrigin` | Loads the page again from the other loopback host, `127.0.0.1` or `localhost`, which runs the steps after this one |
+
+The kit trusts the origin of the checkout URL it loaded, so `otherOrigin` is how a test
+sends messages from an origin that only the allowed origins can trust. When the kit does not
+answer `ec.ready` within 5 seconds, the page shows `stand-in-ready-unanswered`, and a later
+answer replaces it.
+
+Below its log, the page lists what the kit sent with it: the checkout URL's
+`ec_color_scheme`, `ck_branding`, `ec_version` and `ec_delegate` parameters, the kit version
+and platform from the user agent, the colour scheme that the web view reports, and the page's
+host. The [shared app contract](#shared-app-contract) names these markers.
+
+`start` sends the checkout `checkout_test_1`. Each change step keeps what the steps
+before it changed, so `start,change,totals` ends with a total of 3500.
+
+The server answers a preload request (one with the `Shopify-Purpose: prefetch` header that
+both SDKs send) for a URL with `preloadStatus` with that status instead of the page, so a
+preload fails while the same checkout opens normally. The server also writes on the page which
+request loaded it: `stand-in-loaded-by-preload` for a preload request, and
+`stand-in-loaded-by-present` for any other. So a test can tell a page that the kit kept from its
+preload apart from a page that the kit loaded again when checkout opened.
 
 Every step also has a button on the page, labelled `stand-in-<step>`, so a test can
 tap it at any point. A test opens the page with `flows/stand-in/present.yaml`, which
-takes `E2E_STAND_IN_SCENARIO`, and carries the `stand-in` tag:
+takes `E2E_STAND_IN_SCENARIO` and, for a cart or for settings, `E2E_STAND_IN_PARAMS`, such as
+`&appearance=dark`. The test carries the `stand-in` tag:
 
 ```yaml
 tags:
-  - handshake
+  - events
   - smoke
   - stand-in
 ---
@@ -212,6 +280,22 @@ tags:
       E2E_STAND_IN_SCENARIO: start,complete
 ```
 
+The iOS kit handles each message in a task of its own, so messages that the page posts
+back to back can reach the app in another order. A test that checks what several messages
+did opens the page with the `ready` scenario and sends each step with
+`flows/stand-in/send.yaml`, which taps the step's button (`E2E_STAND_IN_STEP`) and waits
+until the page has sent its message (`E2E_STAND_IN_METHOD`).
+
+On Android, Maestro reads the page through the accessibility nodes that the WebView makes
+from it. The WebView of the Bitrise emulator (version 124) keeps each node that it gave
+out, and some changes do not reach that node. When Maestro reads the page while it loads,
+the view hierarchy can keep the page with no elements, or a marker with no text, while the
+screen shows them. So on Android the page replaces its marker elements with copies every
+half second, and the next read gets them as they are now. Do not set
+`androidWebViewHierarchy: devtools` on a stand-in test: on the Bitrise emulator, Maestro
+cannot read the page through Chrome DevTools, and each read of the view hierarchy then
+takes 10 seconds more.
+
 Assert what the kit did with a message through the sample app's markers. The page's
 own markers, listed under [Shared app contract](#shared-app-contract), report only what
 the page received from the kit, such as its answer to the handshake.
@@ -220,15 +304,22 @@ To add a scenario, add a step to `scenarios` in `stand-in/checkout.html` and a r
 the table above. The page builds the step's button from the same entry. Step names
 keep to letters, digits, `-` and `_`, because the control link accepts only those.
 
-`scripts/run_local_e2e`, and with it every Bitrise E2E workflow, serves the page
-when a selected test carries the `stand-in` tag. Both SDKs load only HTTPS checkout
+The native matrix excludes `stand-in`, so Bitrise and default local runs skip the
+page. When a stand-in file is selected explicitly, `scripts/run_local_e2e`
+starts the server. Both SDKs load only HTTPS checkout
 URLs, so `scripts/stand_in_checkout` makes a certificate authority and a localhost
 certificate for the run, and starts `stand-in/server.mjs` with Node:
 
 - An iOS simulator trusts the authority through `xcrun simctl keychain add-root-cert`.
 - An Android emulator takes it into its user certificate store, which needs
   `adb root`, so use an emulator image without Google Play. The Kotlin sample's debug
-  build trusts user certificates. `adb reverse` forwards the port.
+  build and the React Native sample trust user certificates. `adb reverse` forwards
+  the port.
+
+The script also gives the server the platform and the device, for `endWebContent`. On an
+iOS simulator the server ends the WebKit web content processes of that simulator. On an
+Android emulator it ends the WebView renderer process through `adb shell`, which runs as
+root after the certificate step.
 
 Set `E2E_STAND_IN_PORT` to run two targets at once, because every iOS simulator
 shares the host's loopback interface. BrowserStack's real devices cannot reach the
@@ -289,8 +380,8 @@ ruby e2e/scripts/e2e_matrix_to_browserstack_run_plan count
 
 ## Files
 
-- `config.yaml` configures Maestro for shared platform behavior and quarantines
-  the `flaky` and `wip` tags.
+- `config.yaml` configures Maestro for shared platform behavior and excludes
+  the `flaky`, `wip` and `stand-in` tags.
 - `flows/` contains reusable Maestro subflows for app setup and checkout steps.
 - `tests/shared/` holds the tests every target runs through the CI matrix.
 - `tests/<platform>/` holds platform-local tests. The matrix may ignore their tags.
@@ -301,8 +392,28 @@ ruby e2e/scripts/e2e_matrix_to_browserstack_run_plan count
   already carries the contact and the delivery address.
 - `tests/shared/checkout-guest.yaml` orders from an empty identity, so checkout
   asks for the contact and the delivery address as well as the payment.
-- `tests/shared/stand-in-handshake.yaml` presents the stand-in checkout, checks that the
-  kit answered its ready handshake, closes it, and asserts dismissal.
+- `tests/shared/events-*.yaml` have the stand-in checkout send its messages and check the
+  sample's `checkout-event-` markers for each event the app received.
+- `tests/react-native/events-reopen-complete-and-fail.yaml` opens the stand-in checkout three
+  times and checks that each completion and the failure reached the React Native sample once.
+  `tests/shared/events-reopen-complete.yaml` and `events-reopen-error.yaml` check the same
+  behaviour on Swift and Kotlin, and carry `swift-kotlin-only` so that React Native skips them.
+  It also checks the checkout error on React Native, so `tests/shared/events-error.yaml` carries
+  `swift-kotlin-only` too. That test then opens checkout again, which no React Native test
+  checks yet.
+- `tests/shared/native-preload-ready.yaml` checks that reopening checkout reuses a ready
+  preload. `native-preload-completion.yaml` checks that dismissal after completion clears it.
+- `tests/shared/stand-in-close-with-gesture.yaml`,
+  `stand-in-reopen.yaml` and `stand-in-open-while-open.yaml` open and close the stand-in
+  checkout in each way, and count the dismissal callbacks the app receives.
+  `tests/kotlin/stand-in-close-from-app-code.yaml` closes it through the kit's handle, and
+  `tests/react-native/stand-in-close-from-app-code.yaml` closes it with the React Native kit's
+  `dismiss()` and then opens it again.
+- `tests/shared/failures-*.yaml` make checkout fail on purpose, check the sample's
+  `checkout-event-fail` marker, and then check that checkout opens normally.
+- `tests/swift/settings-colour-scheme.yaml` and `tests/kotlin/settings-allowed-origins.yaml`
+  set Checkout Kit settings through the `standIn` command and check what reached the stand-in
+  checkout. Kit unit tests check the other settings, as `COVERAGE.md` names them.
 - `stand-in/` holds the stand-in checkout page and its HTTPS server, and
   `scripts/stand_in_checkout` serves them to one simulator or emulator.
 - `scripts/run_local_e2e` builds and installs any of the four local targets.
@@ -328,6 +439,30 @@ these markers:
 |---|---|
 | `checkout-kit-sample-ready` | the app finished launching |
 | `cart-checkout-ready` | the cart holds at least one line |
+| `checkout-event-<event>:<key>:<count>` | the kit passed `<event>` with the key `<key>` to the app `<count>` times, for the checkouts the control link presented, on every screen ([the events](#checkout-event-markers)) |
+| `checkout-dismissed-<count>` | the kit sent its dismissal callback `<count>` times for the checkouts the control link presented, starting at `checkout-dismissed-0`; on every screen |
+| `checkout-present-calls-<count>` | the control link called the kit's `present` `<count>` times, starting at `checkout-present-calls-0`; on every screen |
+
+The Swift, Kotlin and React Native samples show these preload markers. The ones a control
+link preload drives sit on the window, so they show on every screen once `preloadStandIn` has
+run. The React Native sample also shows the others on every screen, once it handled a control
+link:
+
+| Marker | Appears when |
+|---|---|
+| `preload-state-ready`, `preload-state-not-ready` | the cart's preload of its real checkout is or is not ready |
+| `preload-when-held-<state>-now-<state>` | a presented real checkout's preload state when the kit held it, and now |
+| `preload-cache-hit-<count>` | the kit presented a ready preload from its cache this many times |
+| `preload-requested-<count>` | the app handled this many `preloadStandIn` links |
+| `preload-status-<state>` | the control link preload's state: `none` (the kit returned no preload), `loading`, `ready`, `idle`, `idle-<reason>` such as `idle-expired`, or `failed-<reason>` such as `failed-http-404` |
+
+The React Native API reports neither cache hits nor a held state, so the React Native sample
+reads the native SDK's diagnostics through a native module in its E2E folder: from the SDK's
+logger on iOS, and from the app's own Logcat on Android. The module starts before the first
+control link command runs, because installing the iOS logger reconfigures the kit, and that
+clears any preload. Its preload returns a subscription for every call, and reports only `idle`
+with no reason when the kit starts no preload, so the sample shows `preload-status-none` for
+that report.
 
 The stand-in checkout shows these markers as text on its page:
 
@@ -335,10 +470,22 @@ The stand-in checkout shows these markers as text on its page:
 |---|---|
 | `stand-in-ready-answered` | the kit answered `ec.ready` with a success status |
 | `stand-in-ready-failed` | the kit answered `ec.ready` with an error |
+| `stand-in-ready-unanswered` | the kit did not answer `ec.ready` within 5 seconds |
+| `stand-in-loaded-by-preload` | the kit's preload request (`Shopify-Purpose: prefetch`) loaded the page |
+| `stand-in-loaded-by-present` | a request without that header loaded the page, as the kit does when checkout opens without a preload |
 | `stand-in-no-kit` | the page found no SDK message handler |
 | `stand-in-sent-<method>` | the page sent the notification `<method>`, such as `stand-in-sent-ec.start` |
 | `stand-in-open-link-<status>` | the kit answered `ec.window.open_request` with this `ucp.status` |
 | `stand-in-unknown-scenario-<step>` | `scenario` named a step the page does not have |
+| `stand-in-end-web-content-<status>` | the server refused `endWebContent` with this HTTP status, such as 501 when it does not know the device |
+| `stand-in-host-<host>` | the page loaded from this host, such as `stand-in-host-127.0.0.1` |
+| `stand-in-color-scheme-<value>` | the checkout URL has this `ec_color_scheme`, or `none` |
+| `stand-in-branding-<value>` | the checkout URL has this `ck_branding`, or `none` |
+| `stand-in-ec-version-<value>` | the checkout URL has this `ec_version`, or `none` |
+| `stand-in-ec-delegate-<value>` | the checkout URL has this `ec_delegate`, or `none` |
+| `stand-in-kit-version-<value>` | the user agent names this Checkout Kit version, or `none` |
+| `stand-in-kit-platform-<value>` | the user agent names this Checkout Kit platform, such as `iOS` or `Android`, or `none` |
+| `stand-in-prefers-color-scheme-<value>` | the web view reports this colour scheme, `light` or `dark` |
 
 `cart-checkout-ready` is the assertion for the whole control link path. It appears
 only after the app parsed the link, resolved a variant, created a cart, added the
@@ -355,6 +502,28 @@ for the `cart` command. A test that does not care about buyer identity omits
 
 Future shared flows should add identifiers here before they are used across
 React Native, Swift, and Android sample apps.
+
+### Checkout event markers
+
+The Swift, Kotlin and React Native samples show a marker for each event the kit passed to
+the app for the checkout that the control link's `standIn` command presented. Each is an
+element whose id is `checkout-event-<event>:<key>:<count>`: the event, one key field from it,
+and how many times the app received that event with that key.
+
+| Event | Key | Example |
+|---|---|---|
+| `start` | the checkout id | `checkout-event-start:checkout_test_1:1` |
+| `complete` | the order id | `checkout-event-complete:order_test_1:1` |
+| `fail` | the error code | `checkout-event-fail:invalid_cart:1` |
+| `update` | none; counts every update callback | `checkout-event-update:4` |
+| `line-items` | the total quantity of the line items | `checkout-event-line-items:2:1` |
+| `totals` | the amount of the `total` total | `checkout-event-totals:3500:1` |
+| `delivery` | the selected destination ids | `checkout-event-delivery:destination_1:1` |
+| `messages` | the message codes | `checkout-event-messages:inventory_updated:1` |
+
+The kit passes the line items, totals, delivery and messages changes to the app as one
+update callback. The samples count each callback as `update`, and also name it by the part
+of checkout that changed since the last checkout the app received.
 
 ## Scope
 

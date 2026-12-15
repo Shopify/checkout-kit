@@ -42,6 +42,9 @@ import env from 'react-native-config';
 import {createDebugLogger} from './utils';
 import {useShopifyEventHandlers} from './hooks/useCheckoutEventHandlers';
 import {useE2ECartBootstrap} from './e2e/useE2ECartBootstrap';
+import {CheckoutEventMarkers} from './e2e/CheckoutEventMarkers';
+import {CheckoutLifecycleMarkers} from './e2e/CheckoutLifecycleMarkers';
+import {PreloadMarkerView} from './e2e/PreloadMarkerView';
 import {AccessibilityIdentifiers} from './accessibility/accessibilityIdentifiers';
 
 const log = createDebugLogger('ENV');
@@ -491,6 +494,9 @@ function Routes() {
           }}
         />
       </Tab.Navigator>
+      <CheckoutEventMarkers />
+      <CheckoutLifecycleMarkers />
+      <PreloadMarkerView />
     </View>
   );
 }

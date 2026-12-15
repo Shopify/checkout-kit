@@ -6,13 +6,15 @@ import { defineConfig, type Plugin } from "vite";
 
 import packageJson from "./package.json" with { type: "json" };
 import { injectCdnChunkUrls } from "./scripts/cdn-chunk-urls.ts";
+import { portableWalletsRuntimeDefine } from "./scripts/portable-wallets-runtime.ts";
 import {
   allCdnComponents,
   cdnComponentsFor,
   resolveCdnChannel,
-} from "./scripts/cdn-components.mjs";
+} from "./scripts/components.mjs";
+import { experimentDefines } from "./scripts/experiments";
 
-// The components built for this channel (cdn-components.json; scripts/build-cdn.mjs runs one
+// The components built for this channel (components.json; scripts/build-cdn.mjs runs one
 // build per component, then the loader).
 const channel = resolveCdnChannel();
 const components = cdnComponentsFor(channel);
@@ -22,7 +24,7 @@ const outputDirectory = fileURLToPath(new URL("./dist-cdn/", import.meta.url));
 export default defineConfig(({ mode }) => {
   const component = components.find(({ name }) => name === mode);
   if (!component && allCdnComponents().some(({ name }) => name === mode)) {
-    throw new Error(`${mode} doesn't ship on the ${channel} CDN channel (cdn-components.json).`);
+    throw new Error(`${mode} doesn't ship on the ${channel} CDN channel (components.json).`);
   }
   const componentPaths: Record<string, string> = {};
   if (!component) {
@@ -60,7 +62,12 @@ export default defineConfig(({ mode }) => {
     define: {
       // A CDN script has no access to the host build mode.
       "process.env.NODE_ENV": "undefined",
+      ...experimentDefines(),
       CHECKOUT_KIT_PACKAGE_VERSION: JSON.stringify(packageJson.version),
+      // Lets the loader leave out the entries of components this channel doesn't build.
+      CHECKOUT_KIT_CDN_CHANNEL: JSON.stringify(channel),
+      // Where the accelerated checkout buttons load the wallet runtime from.
+      ...portableWalletsRuntimeDefine(),
     },
     plugins: component ? [] : [injectCdnChunkUrlPlugin],
     build: {
@@ -84,6 +91,7 @@ export default defineConfig(({ mode }) => {
         // Every component, built or not, so an unbuilt one can't be bundled into the loader.
         external: component ? [] : [...allComponentModules],
         output: {
+          sourcemapExcludeSources: true,
           // Each component owns its complete dependency graph. Otherwise an entry
           // retry would still import a shared dependency URL poisoned by a failure.
           codeSplitting: false,

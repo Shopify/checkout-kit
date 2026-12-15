@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { createServer, resolveConfig, type ViteDevServer } from "vite";
 import { afterEach, expect, it, vi } from "vitest";
 
+import { createSampleConfig } from "./vite.config";
+
 const configFile = fileURLToPath(new URL("./vite.config.ts", import.meta.url));
 const servers: ViteDevServer[] = [];
 
@@ -54,3 +56,34 @@ it.each([
 
   expect(config.define?.["import.meta.env.VITE_CK_TELEMETRY"]).toBe(JSON.stringify(expected));
 });
+
+it.each([false, true])(
+  "compiles the development experiment value %s into served modules",
+  async (enabled) => {
+    const flag = "__CHECKOUT_EXPERIMENT_FIXTURE__";
+    const config = createSampleConfig(
+      { command: "serve", mode: "development" },
+      { [flag]: String(enabled) },
+    );
+    const server = await createServer({
+      ...config,
+      configFile: false,
+      server: { middlewareMode: true, hmr: false, watch: null },
+      plugins: [
+        {
+          name: "experiment-test-module",
+          resolveId(id) {
+            return id === "/experiment-test.js" ? id : null;
+          },
+          load(id) {
+            return id === "/experiment-test.js" ? `export const enabled = ${flag};` : null;
+          },
+        },
+      ],
+    });
+    servers.push(server);
+    const result = await server.transformRequest("/experiment-test.js");
+    expect(result?.code).toContain(`export const enabled = ${enabled}`);
+    expect(server.config.define).not.toHaveProperty(flag);
+  },
+);

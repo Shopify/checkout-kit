@@ -146,3 +146,25 @@ test("keeps the checkout that a page opens as the overlay starts to come down", 
   await expect(host.overlay).toBeHidden();
   await expect.poll(() => openWindows(page)).toEqual([false, false]);
 });
+
+test("comes down with one warning for a page that hides it whenever it shows", async ({
+  host,
+  page,
+}) => {
+  await prepare(host, page);
+  await host.configure({ logLevel: "warn" });
+  // The overlay takes focus as it shows and gives it back to the Buy button as it comes down.
+  await host.component.evaluate((checkout: CheckoutElement) => {
+    document.addEventListener("focusin", (event) => {
+      checkout.style.display = event.target === checkout ? "none" : "";
+    });
+  });
+
+  await host.clickBuy();
+
+  await expect(host.overlay).toBeHidden();
+  await expect
+    .poll(() => host.kitLogs("warning"))
+    .toEqual(["<shopify-checkout>: overlay came down unsettled after 5 rounds"]);
+  expect(await openWindows(page)).toEqual([true]);
+});

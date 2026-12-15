@@ -76,8 +76,8 @@ the default.
 ## Direct Maestro React Native iOS workflow
 
 The `e2e-maestro-react-native-ios` workflow runs all four enabled React
-Native flows on the same iOS simulator as Swift. It reuses the Node, Ruby, and
-CocoaPods caches and builds the Release simulator app with bundled JavaScript.
+Native flows on the same iOS simulator as Swift. It reuses the Node cache and
+builds the Release simulator app with bundled JavaScript.
 It also archives the signed development IPA for Tophat device installs, using
 the Apple Development certificate and `bitrise-checkout-kit-e2e` profile.
 
@@ -113,7 +113,7 @@ A manually started pipeline has no pull request file list, so it selects every a
 
 ## The `ci-ios` pipeline
 
-`ci-ios` is the second pipeline in `e2e/bitrise.yml`. It runs nine jobs for Swift and React Native iOS builds, tests, and lint, CocoaPods validation, Swift API compatibility, and protocol consumer compatibility. Bitrise reports one status per pipeline, so keeping it separate from `e2e` gives macOS CI and Maestro E2E their own results.
+`ci-ios` is the second pipeline in `e2e/bitrise.yml`. It runs eight jobs for Swift and React Native iOS builds, tests, and lint, Swift API compatibility, and protocol consumer compatibility. Bitrise reports one status per pipeline, so keeping it separate from `e2e` gives macOS CI and Maestro E2E their own results.
 
 ### Its trigger carries no `changed_files`
 
@@ -123,7 +123,7 @@ Selection happens inside the pipeline instead. The Linux `ci-ios-plan` workflow 
 
 Both required pipelines start on every non-draft pull request and select their work at runtime.
 
-Pushes to `main` start `ci-ios`. The planner uses the changed files from Bitrise. If the list is missing, incomplete, or reaches the 3,000-file limit, it runs the full suite. A manual `ci-ios` run also selects all nine jobs.
+Pushes to `main` start `ci-ios`. The planner uses the changed files from Bitrise. If the list is missing, incomplete, or reaches the 3,000-file limit, it runs the full suite. A manual `ci-ios` run also selects all eight jobs.
 
 ### The check is self-posted
 
@@ -353,7 +353,7 @@ Android recipes. The install links and Quick Launch entries are driven by
 
 React Native Android E2E builds use the released native Maven artifact versions declared by the React Native sample and module configuration. Do not pass the React Native `--local` flag or set local native SDK override environment variables for these builds.
 
-The pipeline uses Bitrise cache steps for key-based pnpm/CocoaPods/Gradle cache paths.
+The pipeline uses Bitrise cache steps for key-based pnpm/Gradle cache paths.
 
 Do not add `activate-build-cache-for-xcode` or `activate-build-cache-for-gradle`; the Bitrise Build Cache add-on is disabled for Shopify Bitrise apps.
 

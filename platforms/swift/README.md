@@ -26,7 +26,6 @@ preloads remain shared across checkout entry points, not scoped to individual vi
 - [Requirements](#requirements)
 - [Install](#install)
   - [Swift Package Manager](#swift-package-manager)
-  - [CocoaPods](#cocoapods)
   - [Compatibility](#compatibility)
 - [Get a checkout URL](#get-a-checkout-url)
 - [Present checkout](#present-checkout)
@@ -92,24 +91,12 @@ Then add the products you need to your app target:
 )
 ```
 
-### CocoaPods
-
-The CocoaPods spec exists so that [Checkout Kit for React Native](../react-native) can consume the native SDK. Native apps should use Swift Package Manager.
-
-```ruby
-pod "ShopifyCheckoutKit", "4.2.0"
-
-# Optional: Shop Pay and Apple Pay accelerated checkout buttons.
-pod "ShopifyCheckoutKit/AcceleratedCheckouts", "4.2.0"
-```
-
 ### Compatibility
 
 Checkout Kit follows semantic versioning. Its compatibility promise covers `ShopifyCheckoutKit` and `ShopifyAcceleratedCheckouts`, including the protocol types they expose, such as `Checkout` and everything it contains in checkout events. The full list of covered protocol types is in [COVERED_TYPES.md](../../protocols/universal-commerce-protocol/embedded-checkout-protocol/COVERED_TYPES.md).
 
 - **New optional protocol fields and enum-like values can arrive in minor releases. New required construction inputs are breaking changes.** Values such as `checkout.status` and `message.severity` are open: include a `default` case when you switch over them.
 - **Protocol types that Checkout Kit doesn't expose** are outside this promise. If you use the `EmbeddedCheckoutProtocol` product directly, those types can change in a minor release when Checkout Kit adopts a new protocol version.
-- **CocoaPods** compiles the protocol sources into the `ShopifyCheckoutKit` module, so every protocol type is visible there. The same scope applies: only the types Checkout Kit exposes are covered.
 
 ## Get a checkout URL
 

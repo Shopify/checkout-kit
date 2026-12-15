@@ -8,7 +8,7 @@ boundaries inside a platform, not independent releases.
 
 | Platform | Component boundary | Distribution boundary |
 | --- | --- | --- |
-| Swift | Targets under `platforms/swift/Sources/`, tests under `Tests/` | Root `Package.swift` products and `ShopifyCheckoutKit.podspec` subspecs |
+| Swift | Targets under `platforms/swift/Sources/`, tests under `Tests/` | Root `Package.swift` products |
 | Android | Gradle feature modules under `platforms/android/` | One fused `com.shopify:checkout-kit` AAR from `shopify-checkout-kit/` |
 | React Native | Private workspace packages under `platforms/react-native/components/` | One `@shopify/checkout-kit-react-native` package with JS and native bindings |
 | Web | Private workspace packages under `platforms/web/components/` | One `@shopify/checkout-kit` package with component subpaths, plus CDN assets |
@@ -95,7 +95,7 @@ published packages, such as the Embedded Checkout Protocol, are not third-party.
 | Web | None | npm and CDN artifacts bundle only Checkout Kit source. | `scripts/check-sdk-packages.mjs` |
 | React Native | `react` and `react-native`, as `peerDependencies` only | The host app provides the single copy React Native requires. | `scripts/check-sdk-packages.mjs` |
 | Android | The modules listed in `platforms/android/gradle/runtime-dependencies.txt` | AndroidX and Kotlin libraries the SDK builds on. | `verifyRuntimeDependencies`, which runs before publication |
-| Swift | None | SwiftPM and CocoaPods products use only Checkout Kit targets. | `scripts/check-swift-dependencies.mjs` |
+| Swift | None | SwiftPM products use only Checkout Kit targets. | `scripts/check-swift-dependencies.mjs` |
 
 The React Native native wrappers (`platforms/react-native/ios` and `android`)
 are not yet covered by a check.
@@ -172,8 +172,6 @@ an otherwise unshipped implementation appear reachable.
 Native platforms use compiler boundaries. Kotlin `internal` is scoped to a
 Gradle module. Swift `internal` is scoped to an SPM target, while `package` allows
 intentional sharing such as accelerated checkout's presentation entrypoint.
-CocoaPods subspecs combine these sources into one module, so they do not provide
-the same implementation isolation as separate SPM targets.
 
 ## Adding a component
 
@@ -204,16 +202,12 @@ For every platform:
    target under `platforms/swift/Tests/`. Keep shared targets under `Sources/Internal/`.
 2. Register targets, dependencies, resources, tests, and any merchant-facing
    product in root `Package.swift`. Keep compatibility floors explicit.
-3. Wire CocoaPods sources, resources, and dependencies through the appropriate
-   root `ShopifyCheckoutKit.podspec` subspec. Not every internal target needs a
-   public product/subspec.
-4. Add each merchant-facing module to `MODULES` in
+3. Add each merchant-facing module to `MODULES` in
    `platforms/swift/Scripts/api`, then run `platforms/swift/Scripts/api dump` and review its
    baseline under `platforms/swift/api/`.
-5. Update the sample's imports/product dependencies as needed. Run
+4. Update the sample's imports/product dependencies as needed. Run
    `(cd platforms/swift && ./Scripts/lint)`, `(cd platforms/swift && ./Scripts/xcode_run test ShopifyCheckoutKit-Package && ./Scripts/test_samples)`, `(cd platforms/swift && ./Scripts/xcode_run build ShopifyCheckoutKit-Package && ./Scripts/build_samples)`, and
-   `platforms/swift/Scripts/api check`. Validate the podspec with
-   `BUNDLE_GEMFILE=platforms/swift/Gemfile bundle exec pod lib lint ShopifyCheckoutKit.podspec --allow-warnings`.
+   `platforms/swift/Scripts/api check`.
 
 ### Android
 

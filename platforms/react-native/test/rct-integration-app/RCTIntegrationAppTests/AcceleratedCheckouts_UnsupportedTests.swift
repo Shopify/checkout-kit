@@ -1,5 +1,5 @@
+@testable import CheckoutKitReactNativeSwift
 import Foundation
-@testable import RNShopifyCheckoutKit
 import XCTest
 
 class AcceleratedCheckouts_UnsupportedTests: XCTestCase {

@@ -105,9 +105,6 @@ test('copies all native versions without changing unrelated values', () => fixtu
   // Expectations are independent of VERSION_FILES and its regular expressions.
   // In particular, losing the user-agent matcher’s global flag must fail here.
   const cases = [
-    ['ShopifyCheckoutKit.podspec',
-      '  s.version = "1.2.3"\n  s.ios.deployment_target = "15.0"\n',
-      `  s.version = "${versions.swift}"\n  s.ios.deployment_target = "15.0"\n`],
     ['platforms/swift/Sources/ShopifyCheckout/ShopifyCheckoutKit.swift',
       '// Compatible with 1.2.3\npublic let version = "1.2.3"\n',
       `// Compatible with 1.2.3\npublic let version = "${versions.swift}"\n`],

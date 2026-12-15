@@ -51,15 +51,6 @@ jobs:
       - packageSwift
       - ciFilters
       - iosCiConfig
-  - id: swift-podspec
-    changed_files_filters:
-      - swift
-      - swiftPodspec
-      - protocolSwift
-      - protocolShared
-      - packageSwift
-      - ciFilters
-      - iosCiConfig
   - id: react-native-swift-lint
     changed_files_filters:
       - reactNativeSwift

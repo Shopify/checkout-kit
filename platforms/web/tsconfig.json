@@ -33,6 +33,10 @@
   "include": [
     "src/**/*",
     "components/*/src/**/*",
-    "internal/**/src/**/*"
-  ]
+    "internal/**/src/**/*",
+    "components/*/sample/**/*",
+    "components/*/test/**/*"
+  ],
+  // Like the SDK's own Vite configs, a component's are not typechecked.
+  "exclude": ["components/*/sample/vite.config.ts"]
 }

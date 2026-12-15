@@ -1,0 +1,35 @@
+{
+  "name": "@shopify/checkout-kit-accelerated-checkout-buttons",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "./src/register.ts"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./register": "./src/register.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "build": "vite build",
+    "sample": "vite --config sample/vite.config.ts",
+    "sample:build": "vite build --config sample/vite.config.ts",
+    "check": "pnpm test && pnpm build && pnpm verify && pnpm sample:build",
+    "verify": "node ../../scripts/check-api.mjs && vitest run --config vitest.package.config.ts"
+  },
+  "dependencies": {
+    "@shopify/checkout-kit-core": "workspace:*",
+    "@shopify/checkout-kit-telemetry": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "happy-dom": "^21.0.4",
+    "oxfmt": "^0.47.0",
+    "oxlint": "^1.62.0",
+    "rolldown-plugin-dts": "^0.28.6",
+    "typescript": "5.9.3",
+    "vite": "^8.3.4",
+    "vitest": "^5.1.0"
+  }
+}

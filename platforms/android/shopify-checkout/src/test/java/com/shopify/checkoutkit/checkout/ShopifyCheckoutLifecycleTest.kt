@@ -72,6 +72,31 @@ class ShopifyCheckoutLifecycleTest {
     }
 
     @Test
+    fun `invalid checkout URLs report one failure each and do not block a valid presentation`() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { activityController ->
+            val activity = activityController.get()
+            for (url in listOf("http://shopify.dev/checkout", "https:checkout", "")) {
+                val listener = mock<DefaultCheckoutListener>()
+                val checkout = CheckoutService.present(
+                    url,
+                    activity,
+                    listener,
+                    webMessageTransport = webMessageTransport,
+                )
+
+                assertThat(checkout).isNull()
+                val failure = argumentCaptor<CheckoutFailureEvent>()
+                verify(listener).onCheckoutFailed(failure.capture())
+                assertThat(failure.firstValue.error.code).isEqualTo(CheckoutErrorCode.SDK_ERROR)
+            }
+
+            assertThat(presentCheckout(activity, PRELOAD_URL)).isNotNull()
+            ShadowLooper.shadowMainLooper().idle()
+            assertThat(shadowOf(latestSheetCheckoutWebView()).lastLoadedUrl).startsWith(PRELOAD_URL)
+        }
+    }
+
+    @Test
     fun `present returns null when activity is finishing`() {
         Robolectric.buildActivity(ComponentActivity::class.java).use { activityController ->
             val activity = activityController.get()

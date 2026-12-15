@@ -148,6 +148,47 @@ class CheckoutWebViewControllerTests: XCTestCase {
         XCTAssertEqual(delegate.didDismissCount, 1)
     }
 
+    func test_refusedCheckoutURL_reportsFailureAndDismissesOnceCheckoutAppears() throws {
+        var lifecycleEvents: [String] = []
+        let delegate = MockCheckoutDelegate()
+        let insecureURL = try XCTUnwrap(URL(string: "http://localhost/checkout"))
+
+        // The controller loads its view in init, and the kit refuses the URL there.
+        let viewController = TestableCheckoutWebViewController(checkoutURL: insecureURL, delegate: delegate, entryPoint: nil)
+
+        XCTAssertTrue(delegate.failureEvents.isEmpty)
+        XCTAssertFalse(viewController.dismissCalled)
+
+        // A SwiftUI app sets its handlers after the controller exists.
+        viewController.onFail = { event in lifecycleEvents.append("fail:\(event.error.code.rawValue)") }
+        viewController.onDismiss = { lifecycleEvents.append("dismiss") }
+        viewController.viewDidAppear(false)
+
+        XCTAssertEqual(delegate.failureEvents.map(\.error.code), [.sdkError])
+        XCTAssertEqual(lifecycleEvents, ["fail:sdk_error", "dismiss"])
+        XCTAssertTrue(viewController.dismissCalled)
+
+        viewController.viewDidAppear(false)
+
+        XCTAssertEqual(delegate.failureEvents.count, 1)
+    }
+
+    func testValidCheckoutLoadsAfterRefusingAURLWithoutAHost() throws {
+        let delegate = MockCheckoutDelegate()
+        let malformed = try XCTUnwrap(URL(string: "https:checkout"))
+        let refused = TestableCheckoutWebViewController(checkoutURL: malformed, delegate: delegate)
+        refused.viewDidAppear(false)
+        XCTAssertEqual(delegate.failureEvents.map(\.error.code), [.sdkError])
+        XCTAssertEqual(delegate.didDismissCount, 1)
+
+        let next = TestableCheckoutWebViewController(checkoutURL: url, delegate: delegate)
+        defer { next.cleanUpCheckoutView() }
+        next.viewDidAppear(false)
+        XCTAssertEqual(next.checkoutView?.loadedCheckoutURL, url)
+        XCTAssertFalse(next.dismissCalled)
+        XCTAssertEqual(delegate.failureEvents.count, 1)
+    }
+
     func test_close_notifiesDismissalOnceWhenPresentationAlsoReportsDismissal() {
         let delegate = MockCheckoutDelegate()
         let viewController = TestableCheckoutWebViewController(checkoutURL: url, delegate: delegate, entryPoint: nil)
@@ -196,6 +237,151 @@ class CheckoutWebViewControllerTests: XCTestCase {
 
         XCTAssertEqual(ucp["status"] as? String, "success")
         XCTAssertEqual(delegate.clickedLinks, try [CheckoutLink(url: XCTUnwrap(URL(string: "https://example.com/policy")))])
+    }
+
+    func test_userContentController_withBackToBackNotifications_passesEventsToDelegateInPostedOrder() async throws {
+        let delegate = OrderRecordingCheckoutDelegate()
+        let viewController = TestableCheckoutWebViewController(
+            checkoutURL: url,
+            delegate: delegate,
+            client: EarlierMessagesAnswerLaterClient(),
+            entryPoint: nil
+        )
+        let checkoutView = try XCTUnwrap(viewController.checkoutView)
+        checkoutView.messageIsMainFrame = { _ in true }
+        checkoutView.messageRequestURL = { _ in nil }
+        let postedMessages: [(method: String, total: Int)] = [
+            ("ec.start", 1000),
+            ("ec.line_items.change", 4000),
+            ("ec.totals.change", 3500),
+            ("ec.fulfillment.change", 3000),
+            ("ec.messages.change", 2500),
+            ("ec.complete", 2500)
+        ]
+        let delivered = expectation(description: "every checkout event reaches the delegate")
+        delivered.expectedFulfillmentCount = postedMessages.count
+        delegate.onEvent = { delivered.fulfill() }
+
+        for message in postedMessages {
+            checkoutView.userContentController(
+                WKUserContentController(),
+                didReceive: MockScriptMessage(body: checkoutNotification(method: message.method, total: message.total))
+            )
+        }
+
+        await fulfillment(of: [delivered], timeout: 5.0)
+        XCTAssertEqual(delegate.events, [
+            "start 1000",
+            "update 4000",
+            "update 3500",
+            "update 3000",
+            "update 2500",
+            "complete 2500"
+        ])
+    }
+
+    func test_userContentController_withNotificationsQueuedWhenCheckoutCloses_doesNotPassThemToReopenedCheckout() async throws {
+        ShopifyCheckout.clearPreload()
+        defer { ShopifyCheckout.clearPreload() }
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        ShopifyCheckout.preload(checkout: url)
+        let checkoutURL = CheckoutURLDecorator.decorate(url)
+        let closedDelegate = OrderRecordingCheckoutDelegate()
+        let closedCheckout = TestableCheckoutWebViewController(
+            checkoutURL: checkoutURL,
+            delegate: closedDelegate,
+            client: EarlierMessagesAnswerLaterClient(),
+            entryPoint: nil
+        )
+        closedCheckout.loadViewIfNeeded()
+        let checkoutView = try XCTUnwrap(closedCheckout.checkoutView)
+        checkoutView.messageIsMainFrame = { _ in true }
+        checkoutView.messageRequestURL = { _ in nil }
+        checkoutView.messageOrigin = { _ in MessageOrigin(scheme: "https", host: "shopify1.shopify.com", port: nil) }
+        let queuedMessages: [(method: String, total: Int)] = [
+            ("ec.start", 1000),
+            ("ec.line_items.change", 4000),
+            ("ec.totals.change", 3500)
+        ]
+        for message in queuedMessages {
+            checkoutView.userContentController(
+                WKUserContentController(),
+                didReceive: MockScriptMessage(body: checkoutNotification(method: message.method, total: message.total))
+            )
+        }
+
+        closedCheckout.testIsBeingDismissed = true
+        closedCheckout.viewDidDisappear(false)
+        let reopenedDelegate = OrderRecordingCheckoutDelegate()
+        let reopenedCheckout = TestableCheckoutWebViewController(
+            checkoutURL: checkoutURL,
+            delegate: reopenedDelegate,
+            entryPoint: nil
+        )
+        XCTAssertTrue(reopenedCheckout.checkoutView === checkoutView)
+        let delivered = expectation(description: "the reopened checkout's update reaches its delegate")
+        delivered.assertForOverFulfill = false
+        reopenedDelegate.onEvent = { delivered.fulfill() }
+        checkoutView.userContentController(
+            WKUserContentController(),
+            didReceive: MockScriptMessage(body: checkoutNotification(method: "ec.totals.change", total: 3000))
+        )
+
+        await fulfillment(of: [delivered], timeout: 5.0)
+        XCTAssertEqual(reopenedDelegate.events, ["update 3000"])
+        XCTAssertEqual(closedDelegate.events, [])
+    }
+
+    func testReopeningCachedCheckoutDeliversEventsOnceToTheCurrentDelegate() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        defer { ShopifyCheckout.clearPreload() }
+        ShopifyCheckout.preload(checkout: url)
+        let checkoutURL = CheckoutURLDecorator.decorate(url)
+        let first = OrderRecordingCheckoutDelegate()
+        let second = OrderRecordingCheckoutDelegate()
+        var firstView: CheckoutWebView?
+
+        for delegate in [first, second] {
+            let controller = TestableCheckoutWebViewController(checkoutURL: checkoutURL, delegate: delegate)
+            let view = try XCTUnwrap(controller.checkoutView)
+            if let firstView {
+                XCTAssertTrue(view === firstView)
+            } else {
+                firstView = view
+            }
+            view.messageIsMainFrame = { _ in true }
+            view.messageRequestURL = { _ in nil }
+            view.messageOrigin = { _ in MessageOrigin(scheme: "https", host: "shopify1.shopify.com", port: nil) }
+            let delivered = expectation(description: "start and update")
+            delivered.expectedFulfillmentCount = 2
+            delegate.onEvent = { delivered.fulfill() }
+            for (method, total) in [("ec.start", 1000), ("ec.line_items.change", 2000)] {
+                let body = checkoutNotification(method: method, total: total)
+                view.userContentController(WKUserContentController(), didReceive: MockScriptMessage(body: body))
+            }
+            await fulfillment(of: [delivered], timeout: 5)
+            controller.testIsBeingDismissed = true
+            controller.viewDidDisappear(false)
+        }
+
+        XCTAssertEqual(first.events, ["start 1000", "update 2000"])
+        XCTAssertEqual(second.events, ["start 1000", "update 2000"])
+    }
+
+    private func checkoutNotification(method: String, total: Int) -> String {
+        let status = method == "ec.complete" ? "completed" : "incomplete"
+        return """
+        {"jsonrpc":"2.0","method":"\(method)","params":{"checkout":{
+          "currency":"USD",
+          "id":"checkout-1",
+          "line_items":[],
+          "links":[{"type":"privacy_policy","url":"https://example.com/privacy"}],
+          "messages":[],
+          "status":"\(status)",
+          "totals":[{"amount":\(total),"type":"total"}],
+          "ucp":{"payment_handlers":{},"version":"\(EmbeddedCheckoutProtocol.specVersion)"}
+        }}}
+        """
     }
 
     func test_presentationControllerDidDismiss_doesNotCleanUpBeforeViewDisappears() throws {
@@ -387,4 +573,55 @@ private final class ConfirmationTelemetryRecorder: CheckoutTelemetryRecording, @
     func recordNavigationRetry(_: TelemetryNavigationRetryMetric) {}
     func recordNavigationDuration(_: TelemetryNavigationDurationMetric) {}
     func recordReadyDuration(_: TelemetryReadyDurationMetric) {}
+}
+
+/// Records the start, update and complete events in one list, so a test can check their order.
+@MainActor
+private final class OrderRecordingCheckoutDelegate: CheckoutDelegate {
+    private(set) var events: [String] = []
+    var onEvent: (() -> Void)?
+
+    func checkoutDidStart(_ event: CheckoutStartEvent) {
+        record("start", total: event.checkout.totals.first?.amount)
+    }
+
+    func checkoutDidUpdate(_ event: CheckoutUpdateEvent) {
+        record("update", total: event.checkout.totals.first?.amount)
+    }
+
+    func checkoutDidComplete(_ event: CheckoutCompleteEvent) {
+        record("complete", total: event.checkout.totals.first?.amount)
+    }
+
+    func checkoutDidDismiss() {}
+
+    func checkoutDidFail(_: CheckoutFailureEvent) {}
+
+    private func record(_ kind: String, total: Int?) {
+        events.append("\(kind) \(total.map(String.init) ?? "none")")
+        onEvent?()
+    }
+}
+
+/// A merchant client that answers each message later than the message that checkout posts after
+/// it. A later event then reaches the delegate first, unless the kit keeps the posted order.
+private struct EarlierMessagesAnswerLaterClient: CheckoutCommunicationProtocol {
+    private static let delayMillisecondsByMethod: [String: UInt64] = [
+        "ec.start": 250,
+        "ec.line_items.change": 200,
+        "ec.totals.change": 150,
+        "ec.fulfillment.change": 100,
+        "ec.messages.change": 50
+    ]
+
+    func process(_ message: String) async -> String? {
+        let method = try? JSONDecoder().decode(MethodEnvelope.self, from: Data(message.utf8)).method
+        let delayMilliseconds = method.flatMap { Self.delayMillisecondsByMethod[$0] } ?? 0
+        try? await Task.sleep(nanoseconds: delayMilliseconds * 1_000_000)
+        return nil
+    }
+
+    private struct MethodEnvelope: Decodable {
+        let method: String
+    }
 }

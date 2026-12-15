@@ -1,0 +1,42 @@
+appId: ${E2E_APP_ID}
+name: Each colour scheme reaches the stand-in checkout
+# Swift only: the Swift kit gives its web view the colour scheme, which needs a real web view
+# to check. Unit tests check the URL parameters on both kits (COVERAGE.md).
+tags:
+  - settings
+  # Four presentations, one for each appearance.
+  - full
+  - stand-in
+---
+# The app launches once. Each presentation configures the kit with a new appearance, and
+# configure drops any cached checkout, so the kit makes a new checkout each time.
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/assert-appearance.yaml
+    env:
+      E2E_APPEARANCE: light
+      E2E_COLOR_SCHEME: light
+      E2E_BRANDING: app
+      E2E_PREFERS_COLOR_SCHEME: light
+- runFlow:
+    file: ../../flows/stand-in/assert-appearance.yaml
+    env:
+      E2E_APPEARANCE: dark
+      E2E_COLOR_SCHEME: dark
+      E2E_BRANDING: app
+      E2E_PREFERS_COLOR_SCHEME: dark
+# Automatic follows the device, so the web view's colour scheme is not checked.
+- runFlow:
+    file: ../../flows/stand-in/assert-appearance.yaml
+    env:
+      E2E_APPEARANCE: automatic
+      E2E_COLOR_SCHEME: automatic
+      E2E_BRANDING: app
+# The storefront appearance keeps the merchant's branding, in a light colour scheme.
+- runFlow:
+    file: ../../flows/stand-in/assert-appearance.yaml
+    env:
+      E2E_APPEARANCE: storefront
+      E2E_COLOR_SCHEME: light
+      E2E_BRANDING: shop
+      E2E_PREFERS_COLOR_SCHEME: light

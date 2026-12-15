@@ -63,6 +63,12 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
     private var hasNotifiedDismissal = false
     private var didComplete = false
 
+    /// The kit refuses an insecure or malformed checkout URL at once, while this controller loads
+    /// its view. That happens in `init`, before the app presents checkout or sets a SwiftUI `onFail`
+    /// handler, and UIKit would ignore the dismissal. So that failure waits until checkout appears.
+    private var isLoadingView = false
+    private var failureBeforeAppearance: CheckoutError?
+
     // MARK: Initializers
 
     public init(checkoutURL url: URL, configuration: Configuration = ShopifyCheckout.configuration, delegate: (any CheckoutDelegate)? = nil, client: (any CheckoutCommunicationProtocol)? = nil, entryPoint: MetaData.EntryPoint? = nil) {
@@ -142,7 +148,18 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
         view.bringSubviewToFront(progressBar)
 
         observeProgressChanges(checkoutView)
+        isLoadingView = true
         loadCheckout()
+        isLoadingView = false
+    }
+
+    override public func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+
+        if let error = failureBeforeAppearance {
+            failureBeforeAppearance = nil
+            checkoutViewDidFailWithError(error: error)
+        }
     }
 
     override public func viewWillDisappear(_ animated: Bool) {
@@ -312,6 +329,11 @@ extension CheckoutWebViewController: CheckoutWebViewDelegate {
     }
 
     func checkoutViewDidFailWithError(error: CheckoutError) {
+        guard !isLoadingView else {
+            failureBeforeAppearance = failureBeforeAppearance ?? error
+            return
+        }
+
         let event = CheckoutFailureEvent(error: error)
         onFail?(event)
         delegate?.checkoutDidFail(event)

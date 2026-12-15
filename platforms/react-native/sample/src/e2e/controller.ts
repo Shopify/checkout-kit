@@ -1,16 +1,24 @@
 import type {BuyerIdentityMode} from '../auth/types';
 import {
   parseControlLink,
+  standInURL,
   type E2ECartCommand,
   type E2EControlLink,
 } from './controlLink';
 
 export interface E2ECommandTarget {
+  /** Runs once, before the first command. */
+  prepare(): Promise<void>;
   selectBuyerIdentityMode(mode: BuyerIdentityMode): Promise<void>;
   resetCart(): Promise<void>;
   variantId(productIndex: number): Promise<string>;
   addCartLine(variantId: string, quantity: number): Promise<void>;
   showCart(): Promise<void>;
+  presentCheckout(url: string): Promise<void>;
+  closeCheckout(): Promise<void>;
+  preloadCheckout(url: string): Promise<void>;
+  clearPreload(): Promise<void>;
+  setPreloadingEnabled(enabled: boolean): Promise<void>;
   report(failure: string): Promise<void>;
 }
 
@@ -20,6 +28,7 @@ function message(error: unknown) {
 
 export class E2EController {
   private tail: Promise<void> = Promise.resolve();
+  private prepared: Promise<void> | undefined;
 
   constructor(private target: E2ECommandTarget) {}
 
@@ -55,6 +64,9 @@ export class E2EController {
 
   private async perform(link: E2EControlLink, target: E2ECommandTarget) {
     try {
+      this.prepared ??= target.prepare();
+      await this.prepared;
+
       switch (link.command) {
         case 'reset':
           await target.resetCart();
@@ -64,6 +76,21 @@ export class E2EController {
           break;
         case 'signIn':
           throw new Error('signIn is not implemented yet');
+        case 'standIn':
+          await target.presentCheckout(standInURL(link));
+          break;
+        case 'close':
+          await target.closeCheckout();
+          break;
+        case 'preloadStandIn':
+          await target.preloadCheckout(standInURL(link));
+          break;
+        case 'clearPreload':
+          await target.clearPreload();
+          break;
+        case 'preloading':
+          await target.setPreloadingEnabled(link.enabled);
+          break;
       }
     } catch (error) {
       await target.report(message(error));

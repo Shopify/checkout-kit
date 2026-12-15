@@ -1,5 +1,8 @@
 appId: ${E2E_APP_ID}
 ---
+# A preloaded checkout shows its page while the sheet still slides in, and iOS ignores a close
+# while a sheet is still presenting. So wait for the sheet to stop before closing it.
+- waitForAnimationToEnd
 - tapOn:
     id: "(shopify_checkout_kit_close_button|checkout_close_button)"
 - waitForAnimationToEnd

@@ -14,7 +14,17 @@ interface E2ECommandTarget {
 
     suspend fun showCart()
 
+    suspend fun configureCheckout(settings: E2ECheckoutSettings)
+
     suspend fun presentCheckout(url: String)
+
+    suspend fun preloadCheckout(url: String)
+
+    suspend fun clearPreload()
+
+    suspend fun setPreloadingEnabled(enabled: Boolean)
+
+    suspend fun closeCheckout()
 
     suspend fun report(failure: String)
 }
@@ -50,11 +60,25 @@ class E2EController(private val target: E2ECommandTarget) {
                 is E2EControlLink.Reset -> target.resetCart()
                 is E2EControlLink.Cart -> seedCart(link)
                 is E2EControlLink.SignIn -> throw UnsupportedOperationException("signIn is not implemented yet")
-                is E2EControlLink.StandIn -> target.presentCheckout(link.url)
+                is E2EControlLink.StandIn -> presentStandIn(link)
+                is E2EControlLink.PreloadStandIn -> target.preloadCheckout(link.standIn.url)
+                is E2EControlLink.ClearPreload -> target.clearPreload()
+                is E2EControlLink.Preloading -> target.setPreloadingEnabled(link.enabled)
+                is E2EControlLink.Close -> target.closeCheckout()
             }
         } catch (error: Exception) {
             target.report(message(error))
         }
+    }
+
+    private suspend fun presentStandIn(command: E2EControlLink.StandIn) {
+        // Configuring the kit clears its preloaded checkout, so a link without settings leaves the
+        // configuration alone.
+        if (!command.settings.isEmpty()) {
+            target.configureCheckout(command.settings)
+        }
+
+        target.presentCheckout(command.url)
     }
 
     private suspend fun seedCart(command: E2EControlLink.Cart) {

@@ -1,0 +1,64 @@
+appId: ${E2E_APP_ID}
+name: Completion and failure reach the app once each after checkout is closed and opened again
+tags:
+  - events
+  - smoke
+  - stand-in
+---
+# A shared test for this behaviour can replace this one once one exists. Until then it runs on
+# the React Native sample only.
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start,complete
+- extendedWaitUntil:
+    visible: "^stand-in-sent-ec.complete$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-complete:order_test_1:1"
+    timeout: 10000
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start,complete
+- extendedWaitUntil:
+    visible: "^stand-in-sent-ec.complete$"
+    timeout: 30000
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# Each presentation sent one completion. A listener left over from the first presentation would
+# report the second completion twice and push the count to 3.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-complete:order_test_1:2"
+    timeout: 10000
+- assertNotVisible:
+    id: "checkout-event-complete:order_test_1:3"
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: start
+- extendedWaitUntil:
+    visible: "^stand-in-sent-ec.start$"
+    timeout: 30000
+# The error comes from the page's button rather than the scenario, because the kit closes
+# checkout as soon as it handles the error, before a flow could see the page.
+- tapOn: "^stand-in-error$"
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+# A listener left over from either earlier presentation would report the error more than once.
+- extendedWaitUntil:
+    visible:
+      id: "checkout-event-fail:invalid_cart:1"
+    timeout: 10000
+- assertNotVisible:
+    id: "checkout-event-fail:invalid_cart:2"
+- assertVisible:
+    id: "checkout-event-start:checkout_test_1:3"
+- assertNotVisible:
+    id: "checkout-event-start:checkout_test_1:4"
+- assertVisible:
+    id: "checkout-event-complete:order_test_1:2"

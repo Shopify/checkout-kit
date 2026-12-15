@@ -12,6 +12,14 @@ enum E2EControlLinkError: LocalizedError, Equatable, Hashable {
     case blankEmail
     case invalidScenario
     case invalidPort
+    case invalidCart
+    case invalidPreloadStatus
+    case invalidPreloadingEnabled
+    case invalidStatus
+    case invalidBadURL
+    case invalidAppearance
+    case blankTitle
+    case invalidAllowedOrigins
 
     var errorDescription: String? {
         switch self {
@@ -37,6 +45,22 @@ enum E2EControlLinkError: LocalizedError, Equatable, Hashable {
             return "scenario must be comma separated letters, digits, - or _"
         case .invalidPort:
             return "port must be an integer from 1024 to 65535"
+        case .invalidCart:
+            return "cart must be letters, digits, - or _"
+        case .invalidPreloadStatus:
+            return "preloadStatus must be an integer from 400 to 599"
+        case .invalidPreloadingEnabled:
+            return "enabled must be true or false"
+        case .invalidStatus:
+            return "status must be an integer from 400 to 599"
+        case .invalidBadURL:
+            return "badUrl must be insecure or malformed"
+        case .invalidAppearance:
+            return "appearance must be light, dark, automatic, or storefront"
+        case .blankTitle:
+            return "title must not be blank"
+        case .invalidAllowedOrigins:
+            return "allowedOrigins must be comma separated origins"
         }
     }
 }
@@ -46,6 +70,9 @@ enum E2EControlLink: Equatable {
     case cart(CartCommand)
     case signIn(email: String?)
     case standIn(StandInCommand)
+    case preloadStandIn(StandInCommand)
+    case clearPreload
+    case preloading(enabled: Bool)
 
     struct CartCommand: Equatable {
         var variantId: String?
@@ -58,13 +85,65 @@ enum E2EControlLink: Equatable {
     struct StandInCommand: Equatable {
         static let defaultPort = 8456
 
+        /// A checkout URL that the kit must refuse. The kit takes a `URL`, which cannot be empty.
+        enum BadURL: String {
+            case insecure
+            case malformed
+        }
+
         var scenario = "ready"
         var port = defaultPort
+        /// Stands for the cart the checkout belongs to: a different value is a different checkout
+        /// URL, as a changed cart is.
+        var cart: String?
+        /// The HTTP status the stand-in answers a preload request for this URL with.
+        var preloadStatus: Int?
+        /// The HTTP status the stand-in answers the checkout page request with.
+        var status: Int?
+        var badURL: BadURL?
+        var settings = CheckoutSettings()
 
         /// Always loopback: the runner forwards the port to the device, and the link must not
         /// be able to point checkout anywhere else.
         var url: URL {
-            URL(string: "https://localhost:\(port)/checkout?scenario=\(scenario)")!
+            var query = "scenario=\(scenario)"
+            if let cart {
+                query += "&cart=\(cart)"
+            }
+            if let preloadStatus {
+                query += "&preloadStatus=\(preloadStatus)"
+            }
+            if let status {
+                query += "&status=\(status)"
+            }
+            switch badURL {
+            case nil:
+                return URL(string: "https://localhost:\(port)/checkout?\(query)")!
+            case .insecure:
+                return URL(string: "http://localhost:\(port)/checkout?\(query)")!
+            case .malformed:
+                // No host.
+                return URL(string: "https:checkout")!
+            }
+        }
+    }
+
+    /// Checkout Kit settings that a stand-in command applies before it presents checkout. A
+    /// setting that the link leaves out keeps the app's own value.
+    struct CheckoutSettings: Equatable {
+        enum Appearance: String {
+            case light
+            case dark
+            case automatic
+            case storefront
+        }
+
+        var appearance: Appearance?
+        var title: String?
+        var allowedOrigins: [String]?
+
+        var isEmpty: Bool {
+            self == CheckoutSettings()
         }
     }
 
@@ -76,7 +155,12 @@ enum E2EControlLink: Equatable {
     private static let resetParameters: Set<String> = []
     private static let cartParameters: Set<String> = ["variantId", "productIndex", "quantity", "buyerIdentityMode"]
     private static let signInParameters: Set<String> = ["email"]
-    private static let standInParameters: Set<String> = ["scenario", "port"]
+    private static let standInParameters: Set<String> = [
+        "scenario", "port", "cart", "preloadStatus", "status", "badUrl"
+    ]
+    /// Only standIn applies settings, so preloadStandIn refuses them rather than ignore them.
+    private static let settingsParameters: Set<String> = ["appearance", "title", "allowedOrigins"]
+    private static let preloadingParameters: Set<String> = ["enabled"]
 
     static func parse(_ url: String) throws -> E2EControlLink? {
         guard let separator = url.range(of: schemeSeparator) else {
@@ -104,8 +188,17 @@ enum E2EControlLink: Equatable {
             try rejectUnknownParameters("signIn", parameters, signInParameters)
             return try .signIn(email: signInEmail(from: parameters))
         case "standIn":
-            try rejectUnknownParameters("standIn", parameters, standInParameters)
+            try rejectUnknownParameters("standIn", parameters, standInParameters.union(settingsParameters))
             return try .standIn(standInCommand(from: parameters))
+        case "preloadStandIn":
+            try rejectUnknownParameters("preloadStandIn", parameters, standInParameters)
+            return try .preloadStandIn(standInCommand(from: parameters))
+        case "clearPreload":
+            try rejectUnknownParameters("clearPreload", parameters, resetParameters)
+            return .clearPreload
+        case "preloading":
+            try rejectUnknownParameters("preloading", parameters, preloadingParameters)
+            return try .preloading(enabled: preloadingEnabled(from: parameters))
         default:
             throw E2EControlLinkError.unsupportedCommand
         }
@@ -204,15 +297,30 @@ enum E2EControlLink: Equatable {
     private static func standInCommand(from parameters: Parameters) throws -> StandInCommand {
         var command = StandInCommand()
 
+        // The scenario and cart go into the stand-in URL unencoded, so they keep to URL-safe names.
+        let isURLSafe = { (character: Character) in
+            character.isASCII && (character.isLetter || character.isNumber || "-_".contains(character))
+        }
+
         if let scenario = parameters.value("scenario") {
-            // The scenario goes into the stand-in URL unencoded, so it keeps to URL-safe names.
-            let isAllowed = { (character: Character) in
-                character.isASCII && (character.isLetter || character.isNumber || ",-_".contains(character))
-            }
-            guard !scenario.isEmpty, scenario.allSatisfy(isAllowed) else {
+            guard !scenario.isEmpty, scenario.allSatisfy({ isURLSafe($0) || $0 == "," }) else {
                 throw E2EControlLinkError.invalidScenario
             }
             command.scenario = scenario
+        }
+
+        if let cart = parameters.value("cart") {
+            guard !cart.isEmpty, cart.allSatisfy(isURLSafe) else {
+                throw E2EControlLinkError.invalidCart
+            }
+            command.cart = cart
+        }
+
+        if let parameter = parameters.value("preloadStatus") {
+            guard let status = nonNegativeInteger(from: parameter), (400 ... 599).contains(status) else {
+                throw E2EControlLinkError.invalidPreloadStatus
+            }
+            command.preloadStatus = status
         }
 
         if let parameter = parameters.value("port") {
@@ -222,7 +330,64 @@ enum E2EControlLink: Equatable {
             command.port = port
         }
 
+        if let parameter = parameters.value("status") {
+            guard let status = nonNegativeInteger(from: parameter), (400 ... 599).contains(status) else {
+                throw E2EControlLinkError.invalidStatus
+            }
+            command.status = status
+        }
+
+        if let parameter = parameters.value("badUrl") {
+            guard let badURL = StandInCommand.BadURL(rawValue: parameter) else {
+                throw E2EControlLinkError.invalidBadURL
+            }
+            command.badURL = badURL
+        }
+
+        command.settings = try checkoutSettings(from: parameters)
+
         return command
+    }
+
+    private static func checkoutSettings(from parameters: Parameters) throws -> CheckoutSettings {
+        var settings = CheckoutSettings()
+
+        if let parameter = parameters.value("appearance") {
+            guard let appearance = CheckoutSettings.Appearance(rawValue: parameter) else {
+                throw E2EControlLinkError.invalidAppearance
+            }
+            settings.appearance = appearance
+        }
+
+        if let title = parameters.value("title") {
+            guard !title.isEmpty else {
+                throw E2EControlLinkError.blankTitle
+            }
+            settings.title = title
+        }
+
+        if let parameter = parameters.value("allowedOrigins") {
+            let origins = parameter
+                .split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard !origins.contains(where: \.isEmpty) else {
+                throw E2EControlLinkError.invalidAllowedOrigins
+            }
+            settings.allowedOrigins = origins
+        }
+
+        return settings
+    }
+
+    private static func preloadingEnabled(from parameters: Parameters) throws -> Bool {
+        switch parameters.value("enabled") {
+        case "true":
+            return true
+        case "false":
+            return false
+        default:
+            throw E2EControlLinkError.invalidPreloadingEnabled
+        }
     }
 
     private struct Parameters {

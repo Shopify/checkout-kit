@@ -26,6 +26,22 @@ class TextFieldStateTest < Minitest::Test
     end
   end
 
+  # Android's hint for an empty checkout field can join the field's name and placeholder.
+  def test_a_hint_that_repeats_the_label_is_empty
+    ["Email or mobile phone number Email or mobile phone number",
+     "Email or mobile phone number Email"].each do |value|
+      assert_equal({"empty" => true, "matches" => false}, state(value))
+    end
+  end
+
+  def test_a_value_that_only_contains_the_label_is_not_empty
+    ["Email or mobile phone number qa+checkout@example.test",
+     "Email Email or mobile phone number x"].each do |value|
+      refute state(value).fetch("empty"), value
+    end
+    refute state("Address 123 Address", "LOCATOR" => "Address", "TEXT_TO_INPUT" => "700 Flower St").fetch("empty")
+  end
+
   def test_placeholder_must_match_the_entire_copied_value
     result = state("123 Address Lane", "LOCATOR" => "Address", "TEXT_TO_INPUT" => "700 Flower St")
 
@@ -64,7 +80,39 @@ class TextFieldStateTest < Minitest::Test
     assert_equal [File.join(directory, "checkout", "input-text.yaml")], direct_input_flows
   end
 
+  # The replacement taps the focused field before it erases. On Android the focused element is
+  # the editable field, not the label, so a tap on the focused label never matches.
+  def test_replacement_taps_the_focused_field_that_was_read_on_each_platform
+    read = platform_commands(flow("read-focused-text-field.yaml"), "copyTextFrom")
+    taps = platform_commands(flow("input-text.yaml"), "tapOn").select { |_, tap| tap["focused"] }
+
+    assert_equal %w[android ios], taps.map(&:first).sort
+    taps.each do |platform, tap|
+      assert_equal read.to_h.fetch(platform), tap.except("point"), "#{platform} replacement tap"
+    end
+  end
+
   private
+
+  def flow(name)
+    YAML.load_stream(File.read(File.expand_path("../flows/checkout/#{name}", __dir__))).last
+  end
+
+  # Each command of this kind, with the platform of the runFlow that holds it.
+  def platform_commands(node, command, platform = nil)
+    case node
+    when Array
+      node.flat_map { |child| platform_commands(child, command, platform) }
+    when Hash
+      found = node.key?(command) ? [[platform, node[command]]] : []
+      run = node["runFlow"]
+      inner = run.is_a?(Hash) ? platform_commands(run["commands"], command, run.dig("when", "platform") || platform) : []
+      nested = node.reject { |key, _| key == "runFlow" }.values.flat_map { |value| platform_commands(value, command, platform) }
+      found + inner + nested
+    else
+      []
+    end
+  end
 
   def contains_input?(node)
     if node.mapping?

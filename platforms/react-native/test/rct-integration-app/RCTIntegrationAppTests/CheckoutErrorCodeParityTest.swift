@@ -8,7 +8,7 @@ import XCTest
 /// `CheckoutErrorCodeParityTest.kt` runs. `Process` is unavailable on iOS, so `test_ios`
 /// runs node before `xcodebuild` and exports the result to this process.
 ///
-/// This app resolves the published pod pinned at `checkoutKit.nativeSdkVersions`, not
+/// This app resolves the published Swift package pinned at `checkoutKit.nativeSdkVersions`, not
 /// `platforms/swift/`. An in-repo enum change reaches this test when that version bumps.
 final class CheckoutErrorCodeParityTest: XCTestCase {
     func testEveryIOSErrorCodeIsDeclaredInTheJavaScriptEnum() throws {

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+sample-dist/
+coverage/
+.env*
+test-results/
+playwright-report/

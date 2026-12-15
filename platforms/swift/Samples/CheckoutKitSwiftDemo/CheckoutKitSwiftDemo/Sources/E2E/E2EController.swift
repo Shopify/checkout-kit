@@ -7,7 +7,11 @@ protocol E2ECommandTarget {
     func variantId(atProductIndex index: Int) async throws -> String
     func addCartLine(variantId: String, quantity: Int) async throws
     func showCart() async
+    func configureCheckout(_ settings: E2EControlLink.CheckoutSettings) async
     func presentCheckout(url: URL) async
+    func preloadCheckout(url: URL) async
+    func clearPreload() async
+    func setPreloadingEnabled(_ enabled: Bool) async
     func report(failure message: String) async
 }
 
@@ -79,7 +83,18 @@ final class E2EController {
             case .signIn:
                 throw E2EControllerError.unimplementedCommand("signIn")
             case let .standIn(command):
+                // Configuring the kit clears its preloaded checkout, so a link without settings
+                // leaves the configuration alone.
+                if !command.settings.isEmpty {
+                    await target.configureCheckout(command.settings)
+                }
                 await target.presentCheckout(url: command.url)
+            case let .preloadStandIn(command):
+                await target.preloadCheckout(url: command.url)
+            case .clearPreload:
+                await target.clearPreload()
+            case let .preloading(enabled):
+                await target.setPreloadingEnabled(enabled)
             }
         } catch {
             await target.report(failure: E2EController.message(for: error))

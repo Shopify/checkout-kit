@@ -1,0 +1,38 @@
+appId: ${E2E_APP_ID}
+name: Opening the stand-in checkout while it is open adds no second checkout
+tags:
+  - checkout-lifecycle
+  - full
+  - stand-in
+---
+- runFlow: ../../flows/app/launch.yaml
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- extendedWaitUntil:
+    visible: "^stand-in-ready-answered$"
+    timeout: 30000
+
+# Ask the kit to present again while checkout is still open. The page is already on screen, so
+# this step passes even when the app drops the link: the present call count below catches that.
+- runFlow:
+    file: ../../flows/stand-in/present.yaml
+    env:
+      E2E_STAND_IN_SCENARIO: ready
+- waitForAnimationToEnd
+
+# One close must leave no checkout behind: a second sheet would keep a close button on screen.
+# The app must still run, must have called the kit's present twice, and must hear one dismissal.
+- runFlow: ../../flows/checkout/close.yaml
+- runFlow: ../../flows/checkout/assert-dismissed.yaml
+- assertVisible:
+    id: ${E2E_READY_MARKER}
+- runFlow:
+    file: ../../flows/checkout/assert-present-call-count.yaml
+    env:
+      E2E_PRESENT_CALLS: "2"
+- runFlow:
+    file: ../../flows/checkout/assert-dismissal-count.yaml
+    env:
+      E2E_DISMISSALS: "1"

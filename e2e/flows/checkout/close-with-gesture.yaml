@@ -1,0 +1,20 @@
+appId: ${E2E_APP_ID}
+---
+# Closes checkout the way the platform does, not with the kit's close button.
+# iOS: a swipe down that starts on the sheet's navigation bar, so the web content does not
+# take it as a scroll.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%, 12%
+          end: 50%, 95%
+          duration: 300
+# Android: the system back button.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- waitForAnimationToEnd

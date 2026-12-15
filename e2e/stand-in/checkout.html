@@ -9,12 +9,30 @@
         font-family: -apple-system, system-ui, sans-serif;
         margin: 16px;
       }
+      /* A small title and three buttons in a row keep the markers below them in view on
+         short screens. */
+      h1 {
+        font-size: 20px;
+      }
+      #controls {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
       button {
-        display: block;
-        width: 100%;
-        margin: 8px 0;
-        padding: 12px;
-        font-size: 16px;
+        padding: 8px 4px;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      /* What the kit sent shares rows in a smaller font, so the whole list stays in view below
+         the log on short screens. */
+      #received {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 12px;
+        padding: 0;
+        list-style: none;
+        font-size: 12px;
       }
     </style>
   </head>
@@ -22,8 +40,13 @@
     <h1>Stand-in checkout</h1>
     <!-- Flows match these lines by their exact text, so each marker is an element of its own. -->
     <p id="handshake">stand-in-ready-pending</p>
+    <!-- The server writes here which request loaded the page (stand-in/server.mjs). -->
+    <p id="loaded-by">stand-in-loaded-by-unknown</p>
     <div id="controls"></div>
     <ol id="log"></ol>
+    <!-- What the kit sent with the page. It comes after the log, so it does not push the log's
+         markers out of view on short screens. -->
+    <ul id="received"></ul>
     <script>
       // A checkout page for the native E2E tests. It speaks the Embedded Checkout Protocol to
       // the SDK the way checkout does, with the Web suite's synthetic checkout data.
@@ -35,11 +58,45 @@
       const pending = new Map();
       let requestCount = 0;
       let protocolVersion;
+      // A kit that drops a message never answers it, so the page says so after this time.
+      const unansweredAfterMs = 5000;
+      // A step returns this when it loads another page, which runs the steps after it.
+      const leftPage = Symbol("leftPage");
 
+      // Each write looks the marker element up again, because on Android the page replaces its
+      // marker elements with copies (replaceMarkers below).
       function mark(text) {
         const item = document.createElement("li");
         item.textContent = text;
         document.getElementById("log").append(item);
+      }
+
+      // Shows what the kit sent with the page: the parameters it adds to the checkout URL, the
+      // kit version and platform it adds to the user agent, and the colour scheme that the web
+      // view reports. The host tells the page's origin apart after the otherOrigin step.
+      function showReceived() {
+        const parameters = new URL(location.href).searchParams;
+        const kit = navigator.userAgent.match(/ShopifyCheckoutKit\/(\S+) \(([^;)]+)/);
+        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        const received = [
+          `stand-in-host-${location.hostname}`,
+          `stand-in-color-scheme-${parameters.get("ec_color_scheme") ?? "none"}`,
+          `stand-in-branding-${parameters.get("ck_branding") ?? "none"}`,
+          `stand-in-ec-version-${parameters.get("ec_version") ?? "none"}`,
+          `stand-in-ec-delegate-${parameters.get("ec_delegate") ?? "none"}`,
+          `stand-in-kit-version-${kit?.[1] ?? "none"}`,
+          `stand-in-kit-platform-${kit?.[2] ?? "none"}`,
+          `stand-in-prefers-color-scheme-${prefersDark ? "dark" : "light"}`,
+        ];
+        for (const text of received) {
+          const item = document.createElement("li");
+          item.textContent = text;
+          document.getElementById("received").append(item);
+        }
+      }
+
+      function showHandshake(text) {
+        document.getElementById("handshake").textContent = text;
       }
 
       function send(message) {
@@ -89,19 +146,65 @@
         };
       }
 
+      // The checkout as the buyer last saw it. Each change step changes one part of it and
+      // keeps the rest, the way checkout does, so every change reaches the kit as a new state.
+      // It starts at the handshake, which negotiates the protocol version.
+      let checkout;
+
+      function notifyChange(method, change) {
+        checkout = structuredClone(checkout ?? checkoutResource());
+        change(checkout);
+        notify(method, { checkout });
+      }
+
       // Each scenario is one thing checkout does. A URL runs them in order after the
       // handshake, as ?scenario=start,complete, and each also has a button on the page.
       const scenarios = {
         ready() {},
         start() {
-          notify("ec.start", { checkout: checkoutResource() });
+          checkout = checkoutResource();
+          notify("ec.start", { checkout });
         },
         change() {
-          const checkout = checkoutResource();
-          checkout.line_items[0].quantity = 2;
-          checkout.line_items[0].totals[0].amount = 4000;
-          checkout.totals[0].amount = 4000;
-          notify("ec.line_items.change", { checkout });
+          notifyChange("ec.line_items.change", (checkout) => {
+            checkout.line_items[0].quantity = 2;
+            checkout.line_items[0].totals[0].amount = 4000;
+            checkout.totals[0].amount = 4000;
+          });
+        },
+        totals() {
+          notifyChange("ec.totals.change", (checkout) => {
+            checkout.totals[0].amount -= 500;
+          });
+        },
+        fulfillment() {
+          notifyChange("ec.fulfillment.change", (checkout) => {
+            checkout.fulfillment = {
+              methods: [
+                {
+                  id: "method_1",
+                  type: "shipping",
+                  line_item_ids: ["li_1"],
+                  selected_destination_id: "destination_1",
+                  destinations: [
+                    {
+                      id: "destination_1",
+                      street_address: "1 Test Street",
+                      address_locality: "Testville",
+                      address_country: "US",
+                    },
+                  ],
+                },
+              ],
+            };
+          });
+        },
+        messages() {
+          notifyChange("ec.messages.change", (checkout) => {
+            checkout.messages = [
+              { type: "warning", code: "inventory_updated", content: "Inventory changed." },
+            ];
+          });
         },
         complete() {
           notify("ec.complete", {
@@ -135,42 +238,87 @@
           });
           mark(`stand-in-open-link-${response.result?.ucp?.status ?? "error"}`);
         },
+        // The server refuses connections for a moment, so the reload fails as it does when
+        // the device has lost its network.
+        async goOffline() {
+          await fetch("/offline", { method: "POST" });
+          location.reload();
+        },
+        // The server ends the process that renders this page.
+        async endWebContent() {
+          const response = await fetch("/end-web-content", { method: "POST" });
+          if (!response.ok) mark(`stand-in-end-web-content-${response.status}`);
+        },
+        // Loads this page again from the other loopback host, which is a second origin. The new
+        // page sends the handshake and the steps after this one from an origin that the kit did
+        // not load.
+        otherOrigin(laterSteps) {
+          const url = new URL("/checkout", location.href);
+          url.hostname = location.hostname === "localhost" ? "127.0.0.1" : "localhost";
+          url.searchParams.set("scenario", laterSteps.join(",") || "ready");
+          location.assign(url);
+          return leftPage;
+        },
       };
 
       async function run(names) {
-        for (const name of names) {
+        for (const [index, name] of names.entries()) {
           const scenario = scenarios[name];
-          if (scenario) {
-            await scenario();
-          } else {
+          if (!scenario) {
             mark(`stand-in-unknown-scenario-${name}`);
+          } else if ((await scenario(names.slice(index + 1))) === leftPage) {
+            return;
           }
         }
       }
 
       async function handshake() {
-        const handshakeMarker = document.getElementById("handshake");
         if (!consumer) {
-          handshakeMarker.textContent = "stand-in-no-kit";
+          showHandshake("stand-in-no-kit");
           return false;
         }
 
+        const unanswered = setTimeout(() => {
+          showHandshake("stand-in-ready-unanswered");
+        }, unansweredAfterMs);
         const response = await request("ec.ready", { delegate: ["window.open"] });
+        clearTimeout(unanswered);
         if (response.result?.ucp?.status !== "success") {
-          handshakeMarker.textContent = "stand-in-ready-failed";
+          showHandshake("stand-in-ready-failed");
           return false;
         }
 
         protocolVersion = response.result.ucp.version;
-        handshakeMarker.textContent = "stand-in-ready-answered";
+        showHandshake("stand-in-ready-answered");
         return true;
       }
+
+      showReceived();
 
       for (const name of Object.keys(scenarios)) {
         const button = document.createElement("button");
         button.textContent = `stand-in-${name}`;
         button.addEventListener("click", () => run([name]));
         document.getElementById("controls").append(button);
+      }
+
+      // Maestro reads an Android WebView through the accessibility nodes that the WebView makes
+      // from the page. WebView 124, on the Bitrise emulator, keeps each node that it gave out, and
+      // does not update it when the change comes through an element that accessibility ignores,
+      // such as <body>, or through a text that is not laid out yet. So when Maestro reads the page
+      // while it loads, the view hierarchy can keep the page with no elements, or a marker with no
+      // text, while the screen shows them. The WebView drops its node of an element that goes
+      // away, and the node of that element's parent. So on Android the page replaces its marker
+      // elements with copies every half second, and the next read gets them as they are now.
+      const markerIds = ["handshake", "loaded-by", "log", "received"];
+      function replaceMarkers() {
+        for (const id of markerIds) {
+          const marker = document.getElementById(id);
+          marker.replaceWith(marker.cloneNode(true));
+        }
+      }
+      if (/\bAndroid\b/.test(navigator.userAgent)) {
+        setInterval(replaceMarkers, 500);
       }
 
       const requested = new URL(location.href).searchParams.get("scenario") ?? "ready";

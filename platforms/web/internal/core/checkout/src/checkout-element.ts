@@ -16,6 +16,8 @@ export const DEFAULT_POPUP_HEIGHT = 600;
 export const SHOP_APP_ORIGIN = "https://shop.app";
 export const WINDOW_OPEN_INVALID_URL_WARNING =
   "ec.window.open_request received without a valid url";
+const OVERLAY_ROUNDS = 5;
+export const OVERLAY_UNSETTLED_WARNING: string = `overlay came down unsettled after ${OVERLAY_ROUNDS} rounds`;
 
 const SHOP_APP_ORIGIN_PATTERNS = [
   SHOP_APP_ORIGIN,
@@ -82,16 +84,22 @@ ${overlaySlot(false)}${overlaySlot(true)}
 // that run in a step are part of it. Its controls act on the checkout it covers when they're used.
 interface Overlay {
   readonly dialog: HTMLDialogElement;
-  /** True while the page hides the element or its overlay, and so opts out of it. */
+  /**
+   * True while the page hides the element or its overlay, and so opts out of it. An overlay hidden
+   * with `::part(overlay)` reads as shown until its `display` transition ends.
+   */
   readonly hidden: () => boolean;
   checkout?: ShownCheckout;
   /** Up for its checkout when it last settled, rather than down for one the page hides. */
   covered?: boolean;
   steps: number;
   readonly windows: (WindowProxy | null)[];
+  /** Stops it following the screen, while it's up. */
+  screenWatch?: AbortController;
 }
 
 const overlays = new WeakMap<HTMLElement, Overlay>();
+const loggers = new WeakMap<HTMLElement, Logger>();
 
 export interface CheckoutPresentation {
   readonly checkoutWindow: WindowProxy | null;
@@ -128,11 +136,13 @@ interface PresentCheckoutWindowOptions {
   readonly onRetry?: () => void;
 }
 
-export function attachCheckoutShadow(element: HTMLElement): void {
+/** Gives the element its shadow, whose overlay logs with the element's `logger`. */
+export function attachCheckoutShadow(element: HTMLElement, logger: Logger): void {
   if (supportsShadowDOM()) {
     element
       .attachShadow({ mode: "open" })
       .appendChild(checkoutShadowTemplate().content.cloneNode(true));
+    loggers.set(element, logger);
   }
 }
 
@@ -279,7 +289,7 @@ export function changeCheckout(element: HTMLElement, change: () => void): void {
     change();
   } finally {
     try {
-      if (overlay.steps === 1) settle(overlay);
+      if (overlay.steps === 1) settle(overlay, element);
     } finally {
       overlay.steps--;
     }
@@ -288,9 +298,10 @@ export function changeCheckout(element: HTMLElement, change: () => void): void {
 
 // The overlay covers its checkout unless the page hides it. Opening or closing it runs the page's
 // listeners, which may change the checkout or hide it, so it settles again until they leave both as
-// they were. A page that never does gets it down on the tenth round, rather than an overlay up with
-// nothing to close. Then the windows closed checkouts left close, unless its checkout uses one.
-function settle(overlay: Overlay): void {
+// they were. A page that never does gets it down on the last round, rather than an overlay up with
+// nothing to close. Then the windows closed checkouts left close, unless its checkout uses one, and
+// the element warns of a page that never settled, unless it left no checkout or hides the one left.
+function settle(overlay: Overlay, element: HTMLElement): void {
   const { dialog, windows } = overlay;
   const covers = () => !!overlay.checkout && !overlay.hidden();
   let checkout;
@@ -298,19 +309,86 @@ function settle(overlay: Overlay): void {
   let rounds = 0;
   do {
     checkout = overlay.checkout;
-    covered = rounds < 9 && covers();
+    covered = rounds < OVERLAY_ROUNDS - 1 && covers();
     overlay.covered = covered;
     dialog.dataset.state = checkout?.blocked ? "blocked" : "";
     try {
       if (!covered) dialog.close();
-      else if (!dialog.open) dialog.showModal();
+      else {
+        followScreen(overlay);
+        if (!dialog.open) dialog.showModal();
+      }
     } catch (error) {
       checkout?.close(error);
     }
-  } while ((overlay.checkout !== checkout || covers() !== covered) && ++rounds < 10);
+  } while ((overlay.checkout !== checkout || covers() !== covered) && ++rounds < OVERLAY_ROUNDS);
+  // Now that it's up, its box can show a zoom that its first fit missed.
+  if (dialog.open) followScreen(overlay);
+  else {
+    overlay.screenWatch?.abort();
+    overlay.screenWatch = undefined;
+  }
   for (const each of windows.splice(0)) {
     if (each !== overlay.checkout?.checkoutWindow) each?.close();
   }
+  if (rounds === OVERLAY_ROUNDS && covers()) loggers.get(element)?.warn(OVERLAY_UNSETTLED_WARNING);
+}
+
+// On a phone, a page wider than the screen makes the area that fixed boxes fill larger than the
+// screen, and the buyer scrolls within that area. So the overlay takes the screen's box before it
+// opens, which keeps the button it focuses in view, and follows the screen as it zooms or moves.
+// CSS zoom on the page or the overlay scales the lengths the overlay gets, but not the screen's box.
+// A page can move the element into a frame, whose screen the overlay then covers.
+function followScreen(overlay: Overlay): void {
+  const { dialog } = overlay;
+  const viewport = dialog.ownerDocument.defaultView?.visualViewport;
+  if (!viewport) {
+    dialog.style.cssText = "";
+    return;
+  }
+  const fit = () => {
+    const zoom = zoomOf(dialog);
+    const [top, left, width, height] = [
+      viewport.offsetTop,
+      viewport.offsetLeft,
+      viewport.width,
+      viewport.height,
+    ].map((length) => length / zoom);
+    dialog.style.cssText = `inset:${top}px auto auto ${left}px;width:${width}px;height:${height}px`;
+  };
+  fit();
+  if (overlay.screenWatch) return;
+  const { signal } = (overlay.screenWatch = new AbortController());
+  for (const type of ["resize", "scroll"]) viewport.addEventListener(type, fit, { signal });
+}
+
+// Element.currentCSSZoom gives the zoom of an element with a box, also the zoom of an ancestor in a
+// closed shadow root that the flat tree walk can't reach. It gives 1 for an element without a box,
+// as the overlay is before it opens. So the walk multiplies the zoom of each element until one with
+// a box gives its currentCSSZoom. Safari doesn't have it, nor Chrome before 128 or Firefox before
+// 126. There, the box of the open overlay is the lengths it has times its zoom, also a zoom in a
+// closed shadow root. A browser that gives a box in its own lengths gives 1 there, as a box without
+// a zoom does, and then the walk goes to the root, as it does for the overlay before it opens.
+function zoomOf(dialog: HTMLDialogElement): number {
+  if (typeof dialog.currentCSSZoom !== "number") {
+    const { width, height } = dialog.getBoundingClientRect();
+    const zoom =
+      (width + height) / (parseFloat(dialog.style.width) + parseFloat(dialog.style.height));
+    if (zoom > 0 && Math.abs(zoom - 1) > 0.001) return zoom;
+  }
+  let zoom = 1;
+  for (let each: Element | null = dialog; each; each = flatTreeParent(each)) {
+    if ("currentCSSZoom" in each && each.getClientRects().length > 0) {
+      return zoom * each.currentCSSZoom;
+    }
+    zoom *= Number(window.getComputedStyle(each).zoom) || 1;
+  }
+  return zoom;
+}
+
+function flatTreeParent(element: Element): Element | null {
+  const { host } = element.getRootNode() as Partial<ShadowRoot>;
+  return element.assignedSlot ?? element.parentElement ?? host ?? null;
 }
 
 // The overlay's listeners, added once, act on its checkout of the moment.

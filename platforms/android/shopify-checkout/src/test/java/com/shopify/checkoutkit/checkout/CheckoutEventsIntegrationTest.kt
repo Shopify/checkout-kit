@@ -78,6 +78,20 @@ class CheckoutEventsIntegrationTest {
     }
 
     @Test
+    fun `reopening checkout delivers start and update once per presentation`() {
+        val bridge = EmbeddedCheckoutProtocolBridge(view, transport, protocolMessageExecutor = Executor { it.run() })
+        repeat(2) {
+            bridge.setPresentationListener(listener)
+            bridge.receiveMessage(message("ec.start"))
+            bridge.receiveMessage(message("ec.line_items.change", total = 1))
+            shadowOf(Looper.getMainLooper()).idle()
+            bridge.invalidateEventAdapter()
+        }
+
+        assertThat(events).containsExactly("start", "update", "start", "update")
+    }
+
+    @Test
     fun `queued old presentation messages do not reach a rebound listener`() {
         val commands = mutableListOf<Runnable>()
         val bridge = EmbeddedCheckoutProtocolBridge(view, transport, protocolMessageExecutor = Executor(commands::add))

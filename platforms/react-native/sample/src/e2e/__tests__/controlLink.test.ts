@@ -1,4 +1,9 @@
-import {parseControlLink} from '../controlLink';
+import {
+  parseControlLink,
+  standInURL,
+  type E2EStandInCommand,
+  type E2EStandInPage,
+} from '../controlLink';
 import {BuyerIdentityMode} from '../../auth/types';
 
 const REJECTED_NUMBERS = [
@@ -55,12 +60,19 @@ describe('parseControlLink', () => {
     expect(parse('/reset')).toEqual({command: 'reset'});
   });
 
+  it('parses the close command', () => {
+    expect(parse('/close')).toEqual({command: 'close'});
+    expect(parse('/close/')).toEqual({command: 'close'});
+  });
+
   it.each([
     ['/reset?productIndex=0', 'Unknown reset parameters: productIndex'],
     ['/cart?productIndex=0&quantitiy=5', 'Unknown cart parameters: quantitiy'],
     ['/cart?productIndx=0', 'Unknown cart parameters: productIndx'],
     ['/cart?productIndex=0&foo=1&bar=2', 'Unknown cart parameters: bar, foo'],
     ['/signIn?emial=shopper@example.com', 'Unknown signIn parameters: emial'],
+    ['/standIn?host=example.com', 'Unknown standIn parameters: host'],
+    ['/close?scenario=ready', 'Unknown close parameters: scenario'],
   ])('rejects unknown parameters in %s', (path, message) => {
     expectRejection(path, message);
   });
@@ -177,4 +189,143 @@ describe('parseControlLink', () => {
       expectRejection(path, 'email must not be blank');
     },
   );
+
+  it('parses a stand-in command with its defaults', () => {
+    const link = parse('/standIn');
+
+    expect(link).toEqual({command: 'standIn', scenario: 'ready', port: 8456});
+    expect(standInURL(link as E2EStandInCommand)).toBe(
+      'https://localhost:8456/checkout?scenario=ready',
+    );
+  });
+
+  it('parses a stand-in command into a loopback url', () => {
+    const link = parse('/standIn?scenario=start,complete&port=9001');
+
+    expect(standInURL(link as E2EStandInCommand)).toBe(
+      'https://localhost:9001/checkout?scenario=start,complete',
+    );
+  });
+
+  it.each([
+    '/standIn?scenario=',
+    '/standIn?scenario=start%26host%3Dexample.com',
+    '/standIn?scenario=%2F%2Fexample.com',
+  ])('rejects the stand-in scenario in %s', path => {
+    expectRejection(
+      path,
+      'scenario must be comma separated letters, digits, - or _',
+    );
+  });
+
+  it.each(['', '80', '1023', '65536', '-1', '8456x'])(
+    'rejects the stand-in port %p',
+    port => {
+      expectRejection(
+        `/standIn?port=${port}`,
+        'port must be an integer from 1024 to 65535',
+      );
+    },
+  );
+
+  it('parses the cart and preload status of a stand-in command', () => {
+    const link = parse('/standIn?cart=second&preloadStatus=404');
+
+    expect(link).toEqual({
+      command: 'standIn',
+      scenario: 'ready',
+      port: 8456,
+      cart: 'second',
+      preloadStatus: 404,
+    });
+    expect(standInURL(link as E2EStandInPage)).toBe(
+      'https://localhost:8456/checkout?scenario=ready&cart=second&preloadStatus=404',
+    );
+  });
+
+  it('parses a preload stand-in command with its defaults', () => {
+    expect(parse('/preloadStandIn')).toEqual({
+      command: 'preloadStandIn',
+      scenario: 'ready',
+      port: 8456,
+    });
+  });
+
+  it('parses a preload stand-in command with every parameter', () => {
+    expect(
+      parse(
+        '/preloadStandIn?scenario=ready&port=9001&cart=first&preloadStatus=599',
+      ),
+    ).toEqual({
+      command: 'preloadStandIn',
+      scenario: 'ready',
+      port: 9001,
+      cart: 'first',
+      preloadStatus: 599,
+    });
+  });
+
+  it('rejects unknown preload stand-in parameters', () => {
+    expectRejection(
+      '/preloadStandIn?scenario=ready&host=example.com',
+      'Unknown preloadStandIn parameters: host',
+    );
+  });
+
+  it.each(['standIn', 'preloadStandIn'])(
+    'rejects the cart of a %s command when it is not URL safe',
+    command => {
+      ['', '%20', 'a%26host%3Dexample.com', 'a,b', 'a%2Fb'].forEach(cart => {
+        expectRejection(
+          `/${command}?cart=${cart}`,
+          'cart must be letters, digits, - or _',
+        );
+      });
+    },
+  );
+
+  it.each(['', '399', '600', '200', '-404', '404x', '1e3'])(
+    'rejects the preload status %p',
+    preloadStatus => {
+      expectRejection(
+        `/preloadStandIn?preloadStatus=${preloadStatus}`,
+        'preloadStatus must be an integer from 400 to 599',
+      );
+    },
+  );
+
+  it('parses the clear preload command', () => {
+    expect(parse('/clearPreload')).toEqual({command: 'clearPreload'});
+  });
+
+  it('rejects clear preload parameters', () => {
+    expectRejection(
+      '/clearPreload?enabled=true',
+      'Unknown clearPreload parameters: enabled',
+    );
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])('parses the preloading command with enabled=%s', (parameter, enabled) => {
+    expect(parse(`/preloading?enabled=${parameter}`)).toEqual({
+      command: 'preloading',
+      enabled,
+    });
+  });
+
+  it.each(['/preloading', '/preloading?enabled=', '/preloading?enabled=yes'])(
+    'rejects the preloading command %s',
+    path => {
+      expectRejection(path, 'enabled must be true or false');
+    },
+  );
+
+  it('rejects unknown preloading parameters', () => {
+    expectRejection(
+      '/preloading?enabled=true&cart=first',
+      'Unknown preloading parameters: cart',
+    );
+  });
 });

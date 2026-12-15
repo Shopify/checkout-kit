@@ -2,8 +2,7 @@
 // Swift SDK consumers must not inherit third-party runtime dependencies.
 // See .github/ARCHITECTURE.md#runtime-dependencies.
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
-import {dirname, join, resolve} from 'node:path';
+import {dirname, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 // External Swift packages that shipped targets may use. Packages used only by
@@ -69,25 +68,11 @@ export function inspectSwiftPackage(manifest) {
   return errors;
 }
 
-export function inspectPodspec(podspec) {
-  const errors = [];
-  const uncommented = podspec.replace(/#.*/g, '');
-  for (const [, name] of uncommented.matchAll(/\.dependency\s*\(?\s*['"]([^'"]+)['"]/g)) {
-    if (!name.startsWith('ShopifyCheckoutKit/')) {
-      errors.push(`ShopifyCheckoutKit.podspec: dependency ${name} is not an approved runtime dependency; ${policy}. Subspecs may depend only on ShopifyCheckoutKit subspecs`);
-    }
-  }
-  return errors;
-}
-
 const invoked = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invoked) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const manifest = JSON.parse(execFileSync('swift', ['package', 'dump-package'], {cwd: root, encoding: 'utf8'}));
-  const errors = [
-    ...inspectSwiftPackage(manifest),
-    ...inspectPodspec(readFileSync(join(root, 'ShopifyCheckoutKit.podspec'), 'utf8')),
-  ];
+  const errors = inspectSwiftPackage(manifest);
   if (errors.length) {
     console.error(errors.join('\n'));
     process.exitCode = 1;
