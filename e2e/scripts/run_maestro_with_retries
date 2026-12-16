@@ -7,15 +7,25 @@ require "rexml/document"
 require "tmpdir"
 require "yaml"
 
+# Maestro 2.4 has no CLI retry flag. Run the selected suite once, then rerun only
+# failed flows. Keep raw attempts separate from the final Bitrise JUnit report.
+#
+# On an iOS simulator, Maestro's `clearState` reinstalls the app from a copy of the
+# installed bundle, so one bad install is copied into every later flow and every retry.
+# When the caller names the original build with E2E_IOS_APP_BUNDLE, each attempt starts
+# from that pristine bundle, and a failed attempt saves simulator diagnostics beside the
+# raw Maestro output.
 class MaestroRetryRunner
   def initialize(command:, files:, report:, retries:, execute: ->(*args) { system(*args) },
-    clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+    clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
+    before_attempt: ->(_directory) {}, after_failed_attempt: ->(_directory) {})
     raise ArgumentError, "E2E_MAESTRO_TEST_RETRIES must be between 0 and 5" unless retries.match?(/\A[0-5]\z/)
     raise ArgumentError, "Retries require E2E_JUNIT_REPORT" if report.to_s.empty?
     raise ArgumentError, "Retries require explicit flow files" if files.empty?
 
     @command, @report, @retries, @execute = command, report, retries.to_i, execute
     @clock = clock
+    @before_attempt, @after_failed_attempt = before_attempt, after_failed_attempt
     @files_by_name = files.to_h do |file|
       header = YAML.safe_load(File.read(file).split(/^---\s*$/, 2).first)
       [header.fetch("name", File.basename(file, ".yaml")), file]
@@ -41,8 +51,10 @@ class MaestroRetryRunner
       FileUtils.mkdir_p(directory)
       attempt_report = File.join(directory, "junit.xml")
       puts "Maestro attempt #{attempt + 1}: #{pending.size} flow(s)"
+      @before_attempt.call(directory)
       success = @execute.call(*@command, "--format", "junit", "--output", attempt_report,
         "--debug-output", directory, *pending.map { |name| @files_by_name.fetch(name) })
+      @after_failed_attempt.call(directory) unless success
       raise "Maestro did not produce a JUnit report" unless File.file?(attempt_report)
 
       current = REXML::Document.new(File.read(attempt_report))
@@ -99,11 +111,82 @@ class MaestroRetryRunner
   end
 end
 
+# Reinstalls the original iOS build and collects diagnostics through simctl. A failed
+# reinstall stops the run, because the app has been uninstalled. Diagnostics are best effort.
+class IosSimulatorRecovery
+  def initialize(device:, bundle:, run: ->(*args, **io) { system(*args, **{out: File::NULL, err: File::NULL}.merge(io)) },
+    now: -> { Time.now }, crash_reports_dir: File.join(Dir.home, "Library/Logs/DiagnosticReports"))
+    @device, @bundle, @run, @now, @crash_reports_dir = device, bundle, run, now, crash_reports_dir
+  end
+
+  def self.from_environment(env = ENV)
+    bundle, device = env["E2E_IOS_APP_BUNDLE"].to_s, env["E2E_DEVICE_ID"].to_s
+    return nil if bundle.empty? || device.empty?
+
+    new(device: device, bundle: bundle)
+  end
+
+  def app_id
+    @app_id ||= bundle_info("CFBundleIdentifier")
+  end
+
+  # The app's process name in the simulator log and in crash report file names.
+  def executable
+    @executable ||= bundle_info("CFBundleExecutable").then { |name| name.empty? ? File.basename(@bundle, ".app") : name }
+  end
+
+  def reinstall(_directory = nil)
+    @attempt_started_at = @now.call
+    @run.call("xcrun", "simctl", "terminate", @device, app_id)
+    @run.call("xcrun", "simctl", "uninstall", @device, app_id)
+    # The uninstall above already removed the app, so Maestro would only fail on a missing
+    # app. Stop with the real cause instead.
+    raise "Could not reinstall #{@bundle} on #{@device}" unless @run.call("xcrun", "simctl", "install", @device, @bundle)
+
+    puts "Installed a clean copy of #{File.basename(@bundle)} (#{app_id}) before this attempt"
+  end
+
+  # Saves the app's simulator log and crash reports since the attempt started, so that a flow
+  # that failed early in a long attempt still has its diagnostics.
+  def collect_diagnostics(directory)
+    FileUtils.mkdir_p(directory)
+    log = File.join(directory, "simulator.log")
+    # The whole simulator log is tens of megabytes, and SpringBoard alone dumps the view
+    # hierarchy for every Maestro snapshot. Keep the app and the installer that places it.
+    predicate = %(process == "#{executable}" OR process == "installd")
+    window = @attempt_started_at ? ["--start", @attempt_started_at.strftime("%Y-%m-%d %H:%M:%S")] : ["--last", "5m"]
+    @run.call("xcrun", "simctl", "spawn", @device, "log", "show", *window, "--style", "compact",
+      "--predicate", predicate, out: log, err: [:child, :out])
+    crashes = File.join(directory, "crash-reports")
+    FileUtils.mkdir_p(crashes)
+    reports = Dir.glob(File.join(@crash_reports_dir, "*#{executable}*"))
+    reports.select! { |report| File.mtime(report) >= @attempt_started_at } if @attempt_started_at
+    FileUtils.cp(reports, crashes)
+    puts "Saved simulator diagnostics of the failed attempt: #{log} and #{reports.size} crash report(s) in #{crashes}"
+  rescue StandardError => error
+    warn "Could not save simulator diagnostics in #{directory}: #{error.message}"
+  end
+
+  private
+
+  def bundle_info(key)
+    plist = File.join(@bundle, "Info.plist")
+    value = IO.popen(["/usr/libexec/PlistBuddy", "-c", "Print :#{key}", plist], err: File::NULL, &:read)
+    # PlistBuddy prints a notice, not the value, for a missing file or key.
+    $?.success? ? value.strip : ""
+  rescue SystemCallError
+    ""
+  end
+end
+
 if $PROGRAM_NAME == __FILE__
   begin
     separator = ARGV.index("--") or raise ArgumentError, "Expected command -- flow files"
+    recovery = IosSimulatorRecovery.from_environment
+    hooks = recovery ? {before_attempt: ->(directory) { recovery.reinstall(directory) },
+      after_failed_attempt: ->(directory) { recovery.collect_diagnostics(directory) }} : {}
     runner = MaestroRetryRunner.new(command: ARGV.take(separator), files: ARGV.drop(separator + 1),
-      report: ENV["E2E_JUNIT_REPORT"], retries: ENV.fetch("E2E_MAESTRO_TEST_RETRIES", "0"))
+      report: ENV["E2E_JUNIT_REPORT"], retries: ENV.fetch("E2E_MAESTRO_TEST_RETRIES", "0"), **hooks)
     exit(runner.run ? 0 : 1)
   rescue StandardError => error
     warn "Maestro retry runner failed: #{error.message}"

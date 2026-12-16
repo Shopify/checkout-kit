@@ -237,7 +237,7 @@ export class WalletsLabPage {
     await this.goto();
     await this.setColumnWidth(360);
     await this.adapterDelay.selectOption("0");
-    // Above Buy Now's default of one, so the scenario's four expected wallets aren't capped.
+    // Above Buy now's default of one, so the scenario's four expected wallets aren't capped.
     await this.setWalletCount(4);
     await this.scenario.selectOption("device-ineligible");
     await expect(this.wallets).toHaveCount(2);

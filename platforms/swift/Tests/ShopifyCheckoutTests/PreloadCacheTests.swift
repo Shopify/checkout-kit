@@ -26,6 +26,7 @@ class PreloadCacheTests: XCTestCase {
         CheckoutWebView.invalidate()
         ShopifyCheckout.configure { $0.preloading.enabled = true }
         ShopifyCheckout.configure { $0.allowedMessageOrigins = [] }
+        ShopifyCheckout.configure { $0.appearance = .storefront() }
         CheckoutTelemetry.overrideRecorderForTesting(nil)
         try await super.tearDown()
     }
@@ -110,6 +111,49 @@ class PreloadCacheTests: XCTestCase {
         XCTAssertEqual(CheckoutWebView.preloadCache.state, .idle(reason: .invalidated))
         XCTAssertFalse(replacement.isBridgeAttached)
         XCTAssertTrue(presented.isBridgeAttached)
+    }
+
+    // MARK: - Completion finds a preload of its checkout URL, whatever decorated either URL
+
+    func test_CompleteOfCheckoutWithItsOwnAppearanceClearsReplacementPreloadOfSameURL() async throws {
+        let configuration = ShopifyCheckout(checkout: url).appearance(.app(.dark())).resolvedConfiguration()
+        let controller = CheckoutViewController(checkout: url, configuration: configuration)
+
+        let preload = try await complete(controller, afterPreloading: url)
+
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry(), "A completed checkout must not be shown again")
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+    }
+
+    func test_CompleteOfAcceleratedCheckoutClearsReplacementPreloadOfSameURL() async throws {
+        let controller = CheckoutViewController(checkout: url, entryPoint: .acceleratedCheckouts)
+
+        let preload = try await complete(controller, afterPreloading: url)
+
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry(), "A completed checkout must not be shown again")
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+    }
+
+    func test_CompleteAfterTheAppChangesItsAppearanceClearsReplacementPreloadOfSameURL() async throws {
+        let controller = CheckoutViewController(checkout: url)
+
+        let preload = try await complete(controller, afterPreloading: url) {
+            ShopifyCheckout.configure { $0.appearance = .app(.dark()) }
+        }
+
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry(), "A completed checkout must not be shown again")
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+    }
+
+    func test_CompleteOfCheckoutWithItsOwnAppearanceKeepsPreloadOfAnotherURL() async throws {
+        let configuration = ShopifyCheckout(checkout: url).appearance(.app(.dark())).resolvedConfiguration()
+        let controller = CheckoutViewController(checkout: url, configuration: configuration)
+        let otherURL = try XCTUnwrap(URL(string: "https://shopify1.shopify.com/checkouts/cn/456"))
+
+        let preload = try await complete(controller, afterPreloading: otherURL)
+
+        XCTAssertTrue(CheckoutWebView.preloadCache.hasEntry())
+        XCTAssertEqual(preload.state, .loading)
     }
 
     func test_TerminalErrorOnSlotOccupantClearsSlot() async {
@@ -404,20 +448,44 @@ class PreloadCacheTests: XCTestCase {
         now.addTimeInterval(10 * 60)
 
         XCTAssertTrue(cache.hasEntry())
-        XCTAssertTrue(cache.hasEntry(for: key))
+        XCTAssertTrue(cache.hasEntry(forCheckout: url))
         XCTAssertEqual(cache.state, .loading)
 
         view.isPresented = false
-        XCTAssertFalse(cache.hasEntry(for: key))
+        XCTAssertFalse(cache.hasEntry(forCheckout: url))
         XCTAssertEqual(cache.state, .idle(reason: .expired))
     }
 
     // MARK: - Helpers
 
+    /// Shows checkout in `controller`, preloads `preloadURL` while checkout stays open, and then
+    /// completes the shown checkout.
+    private func complete(
+        _ controller: CheckoutViewController,
+        afterPreloading preloadURL: URL,
+        beforePreload: () -> Void = {}
+    ) async throws -> CheckoutPreload {
+        let content = try XCTUnwrap(controller.topViewController as? CheckoutWebViewController)
+        content.loadViewIfNeeded()
+        let presented = try XCTUnwrap(content.checkoutView)
+        XCTAssertTrue(presented.isPresented)
+        beforePreload()
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: preloadURL))
+        XCTAssertFalse(CheckoutWebView.preloadCache.contains(presented))
+
+        _ = await presented.defaultsClient.process(ecCompleteBody())
+
+        withExtendedLifetime(controller) {}
+        return preload
+    }
+
     private func storeCacheEntry() -> CheckoutWebView {
         let entry = CheckoutWebView(entryPoint: nil)
         entry.messageIsMainFrame = { _ in true }
         entry.messageRequestURL = { _ in nil }
+        // `CheckoutWebView.preload(checkout:)` loads every view it stores as a preload. Mark it so
+        // without starting a navigation.
+        entry.isPreloadRequest = true
         _ = CheckoutWebView.preloadCache.store(entry, for: PreloadKey(url: url, entryPoint: nil))
         return entry
     }

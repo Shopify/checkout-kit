@@ -1,6 +1,6 @@
 # More payment options
 
-In Buy Now, `<shopify-accelerated-checkout-buttons>` shows a "More payment options" link under the
+In Buy now, `<shopify-accelerated-checkout-buttons>` shows a "More payment options" link under the
 wallet buttons, as Shopify's Online Store does on a product page. It opens checkout with the
 purchase, where buyers can pick any of your store's payment methods. The element calls your
 `onCartRequest` with `wallet: "more_payment_options"` to create the cart first.

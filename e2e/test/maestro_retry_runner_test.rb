@@ -136,6 +136,81 @@ class MaestroRetryRunnerTest < Minitest::Test
     assert_equal "2", suite.attributes["tests"]
   end
 
+  def test_hooks_run_before_every_attempt_and_after_failed_ones_only
+    events = []
+    run_with([{"Guest" => "failure"}, {}],
+      before_attempt: ->(directory) { events << [:before, File.basename(directory)] },
+      after_failed_attempt: ->(directory) { events << [:failed, File.basename(directory)] })
+    assert_equal [[:before, "attempt-1"], [:failed, "attempt-1"], [:before, "attempt-2"]], events
+  end
+
+  def test_recovery_reinstalls_the_original_bundle_and_stops_when_install_fails
+    bundle = File.join(@directory, "Demo.app")
+    FileUtils.mkdir_p(bundle)
+    commands = []
+    recovery = IosSimulatorRecovery.new(device: "DEVICE", bundle: bundle, run: ->(*args, **_io) { commands << args; false })
+    recovery.define_singleton_method(:app_id) { "com.example.app" }
+    error = assert_raises(RuntimeError) { recovery.reinstall }
+    assert_equal [%w[xcrun simctl terminate DEVICE com.example.app], %w[xcrun simctl uninstall DEVICE com.example.app],
+      ["xcrun", "simctl", "install", "DEVICE", bundle]], commands
+    assert_match(/Could not reinstall/, error.message)
+  end
+
+  def test_recovery_says_that_the_attempt_starts_from_a_clean_install
+    commands = []
+    recovery = IosSimulatorRecovery.new(device: "DEVICE", bundle: File.join(@directory, "Demo.app"), run: ->(*args, **_io) { commands << args; true })
+    recovery.define_singleton_method(:app_id) { "com.example.app" }
+    output, = capture_io { recovery.reinstall }
+    assert_equal ["xcrun", "simctl", "install", "DEVICE", File.join(@directory, "Demo.app")], commands.last
+    assert_equal "Installed a clean copy of Demo.app (com.example.app) before this attempt\n", output
+  end
+
+  def test_recovery_collects_simulator_log_and_crash_reports_directory
+    recovery = IosSimulatorRecovery.new(device: "DEVICE", bundle: File.join(@directory, "Demo.app"), run: ->(*args, **io) { @io = [args, io]; true },
+      crash_reports_dir: File.join(@directory, "DiagnosticReports"))
+    destination = File.join(@directory, "attempt-1")
+    output, = capture_io { recovery.collect_diagnostics(destination) }
+    assert_equal %w[xcrun simctl spawn DEVICE log show --last 5m], @io.first.first(8)
+    assert_includes @io.first, 'process == "Demo" OR process == "installd"'
+    assert_equal File.join(destination, "simulator.log"), @io.last.fetch(:out)
+    assert_path_exists File.join(destination, "crash-reports")
+    assert_match(/Saved simulator diagnostics of the failed attempt: .*simulator\.log and 0 crash report/, output)
+  end
+
+  def test_diagnostics_cover_the_whole_attempt_and_only_its_crash_reports
+    reports = File.join(@directory, "DiagnosticReports")
+    FileUtils.mkdir_p(reports)
+    started_at = Time.local(2026, 12, 15, 14, 2, 3)
+    File.write(File.join(reports, "Demo-old.ips"), "{}")
+    File.utime(started_at - 60, started_at - 60, File.join(reports, "Demo-old.ips"))
+    File.write(File.join(reports, "Demo-new.ips"), "{}")
+    File.utime(started_at + 60, started_at + 60, File.join(reports, "Demo-new.ips"))
+    File.write(File.join(reports, "Other-new.ips"), "{}")
+    commands = []
+    recovery = IosSimulatorRecovery.new(device: "DEVICE", bundle: File.join(@directory, "Demo.app"),
+      run: ->(*args, **_io) { commands << args; true }, now: -> { started_at }, crash_reports_dir: reports)
+    recovery.define_singleton_method(:app_id) { "com.example.app" }
+    destination = File.join(@directory, "attempt-2")
+    capture_io do
+      recovery.reinstall
+      recovery.collect_diagnostics(destination)
+    end
+    assert_equal ["--start", "2026-12-15 14:02:03"], commands.last[6, 2]
+    assert_equal ["Demo-new.ips"], Dir.children(File.join(destination, "crash-reports"))
+  end
+
+  def test_diagnostics_that_fail_do_not_stop_the_run
+    recovery = IosSimulatorRecovery.new(device: "DEVICE", bundle: File.join(@directory, "Demo.app"), run: ->(*_args, **_io) { raise Errno::ENOENT, "xcrun" })
+    _, errors = capture_io { recovery.collect_diagnostics(File.join(@directory, "attempt-1")) }
+    assert_match(/Could not save simulator diagnostics in .*attempt-1: No such file or directory - xcrun/, errors)
+  end
+
+  def test_recovery_is_only_enabled_with_a_bundle_and_a_device
+    assert_nil IosSimulatorRecovery.from_environment({"E2E_IOS_APP_BUNDLE" => "/tmp/Demo.app"})
+    assert_nil IosSimulatorRecovery.from_environment({"E2E_DEVICE_ID" => "DEVICE"})
+    assert_instance_of IosSimulatorRecovery, IosSimulatorRecovery.from_environment({"E2E_IOS_APP_BUNDLE" => "/tmp/Demo.app", "E2E_DEVICE_ID" => "DEVICE"})
+  end
+
   private
 
   def suite
@@ -146,7 +221,7 @@ class MaestroRetryRunnerTest < Minitest::Test
     JSON.parse(File.read("#{@report}.summary.json"))
   end
 
-  def run_with(outcomes, retries: "1")
+  def run_with(outcomes, retries: "1", **hooks)
     @calls = []
     execute = lambda do |*arguments|
       selected = arguments & @files
@@ -168,7 +243,7 @@ class MaestroRetryRunnerTest < Minitest::Test
     end
     times = [100.0, 223.45]
     runner = MaestroRetryRunner.new(command: ["maestro", "test"], files: @files, report: @report, retries: retries,
-      execute: execute, clock: -> { times.shift })
+      execute: execute, clock: -> { times.shift }, **hooks)
     result = nil
     capture_io { result = runner.run }
     result

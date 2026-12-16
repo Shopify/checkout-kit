@@ -186,7 +186,7 @@ describe("createWalletBootstrapClient", () => {
     ["cart reference", { ...cartInputs, cartId: " " }],
     ["padded cart reference", { ...cartInputs, cartId: " cart" }],
     [
-      "mixed cart and Buy Now inputs",
+      "mixed cart and Buy now inputs",
       { ...cartInputs, variantId: "gid://shopify/ProductVariant/1" },
     ],
     ["cart selling plan", { ...cartInputs, sellingPlanId: "gid://shopify/SellingPlan/2" }],

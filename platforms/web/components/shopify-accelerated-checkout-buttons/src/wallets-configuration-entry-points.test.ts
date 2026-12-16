@@ -130,7 +130,7 @@ const invalidCases: ReadonlyArray<InvalidCase> = [
     property: ["sellingPlanId", " "],
   },
   {
-    name: "cart identifier alongside Buy Now input",
+    name: "cart identifier alongside Buy now input",
     code: "configuration_invalid",
     property: ["cartId", "existing-cart-reference"],
   },
@@ -143,7 +143,7 @@ const invalidCases: ReadonlyArray<InvalidCase> = [
 
 interface EntryPoint {
   readonly name: string;
-  /** Creates a connected element whose otherwise valid Buy Now input includes `input`. */
+  /** Creates a connected element whose otherwise valid Buy now input includes `input`. */
   readonly mount: (input: MountInput) => ShopifyAcceleratedCheckoutButtons;
 }
 
@@ -560,7 +560,7 @@ describe("unset and stale attribute input", () => {
       attribute: ["selling-plan-id", ""],
       property: ["sellingPlanId", ""],
     },
-    { name: "empty cart identifier next to Buy Now input", property: ["cartId", ""] },
+    { name: "empty cart identifier next to Buy now input", property: ["cartId", ""] },
     { name: "empty wallet-count attribute", attribute: ["wallet-count", ""] },
   ])("$name is unset", (input) => {
     it.each(entryPointsFor(input))("through $name", async ({ mount }) => {

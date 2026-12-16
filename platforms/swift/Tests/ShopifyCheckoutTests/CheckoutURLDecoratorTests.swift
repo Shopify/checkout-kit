@@ -71,6 +71,23 @@ struct CheckoutURLDecoratorTests {
         }
     }
 
+    @Test(arguments: [
+        "https://shop.example/cart/c/abc",
+        "https://shop.example/cart/c/abc?key=cart_token#review"
+    ])
+    func undecoratedRemovesWhatEachAppearanceAdds(input: String) throws {
+        let url = try #require(URL(string: input))
+        let appearances: [CheckoutAppearance] = [.app(.dark()), .app(.light()), .storefront()]
+
+        for appearance in appearances {
+            var configuration = Configuration()
+            configuration.appearance = appearance
+            let decorated = CheckoutURLDecorator.decorate(url, configuration: configuration)
+
+            #expect(CheckoutURLDecorator.undecorated(decorated) == url)
+        }
+    }
+
     @Test func derivesCheckoutParamsForEachAppearance() throws {
         try assertAppearanceDecoratesWith(.app(.light()), colorScheme: "light", branding: "app")
         try assertAppearanceDecoratesWith(.app(.dark()), colorScheme: "dark", branding: "app")

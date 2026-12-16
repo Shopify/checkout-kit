@@ -2,6 +2,8 @@ import type { ElementContract, HostContract } from "@shopify/embedded-protocol";
 import { isRecord, isRefusal, ok, refuse, type Json } from "@shopify/embedded-protocol/envelope";
 import { InvalidParams, Peer, type HostPeer } from "@shopify/embedded-protocol/peer";
 
+import { shopIds, shopOf } from "./shop";
+
 type Requests = HostContract["requests"];
 type ReadyResult = Requests["ep.ready_request"]["result"];
 type CommitResult = Requests["ep.commit_request"]["result"];
@@ -66,6 +68,7 @@ interface Outgoing {
   readonly member: Json;
   readonly id?: string;
   readonly completes?: boolean;
+  readonly shop?: string | null;
 }
 
 // Frames become the batched-ECP-shaped notifications the elements' reducers consume: a checkout's
@@ -74,7 +77,8 @@ export class Host {
   readonly peer: HostPeer;
   readonly #options: HostOptions;
   readonly #seen = new Set<string>();
-  readonly #completed = new Set<string>();
+  // The shops of each completed checkout id. A copy that names no shop could be any one's.
+  readonly #completed = new Map<string, Set<string | null>>();
   #outgoing: Outgoing[] = [];
   #current?: Target;
   #target?: Target;
@@ -177,7 +181,13 @@ export class Host {
   #commit(params: unknown): CommitResult | Promise<CommitResult> {
     const checkout = isRecord(params) ? params.checkout : undefined;
     const id = checkoutId(checkout);
-    if (!isRecord(checkout) || id === undefined || this.#completed.has(id)) {
+    const shop = shopOf(checkout);
+    const completed = id === undefined ? undefined : this.#completed.get(id);
+    if (
+      !isRecord(checkout) ||
+      id === undefined ||
+      (completed && (!shop || completed.has(null) || completed.has(shop)))
+    ) {
       throw new InvalidParams();
     }
     const { commit } = this.#options;
@@ -222,7 +232,12 @@ export class Host {
         checkout,
       },
     };
-    this.#outgoing.push({ member, id, completes: method === "ec.complete" });
+    this.#outgoing.push({
+      member,
+      id,
+      completes: method === "ec.complete",
+      shop: shopOf(checkout),
+    });
   }
 
   // Closed, the host tells the page nothing more, even of a frame whose answers it was waiting on.
@@ -232,10 +247,11 @@ export class Host {
     if (this.#closed) return;
     if (outgoing.length > 0) {
       const rejected = this.#options.onNotifications(outgoing.map(({ member }) => member));
-      for (const [index, { id, completes }] of outgoing.entries()) {
+      for (const [index, { id, completes, shop }] of outgoing.entries()) {
         if (id === undefined || rejected.includes(index)) continue;
         this.#seen.add(id);
-        if (completes) this.#completed.add(id);
+        if (completes)
+          this.#completed.set(id, (this.#completed.get(id) ?? new Set()).add(shop ?? null));
       }
     }
     if (this.#teardown) {
@@ -272,17 +288,8 @@ function sessionError(sessionId: string, revision: number, error: unknown): Json
 }
 
 function shopGid(checkout: unknown): string | undefined {
-  const handlers =
-    isRecord(checkout) && isRecord(checkout.ucp) && isRecord(checkout.ucp.payment_handlers)
-      ? checkout.ucp.payment_handlers["dev.shopify.shop_pay"]
-      : undefined;
-  if (!Array.isArray(handlers)) return undefined;
-  for (const handler of handlers) {
-    const shopId =
-      isRecord(handler) && isRecord(handler.config) ? handler.config.shop_id : undefined;
-    if (typeof shopId === "string" && /^[1-9]\d*$/.test(shopId)) {
-      return `gid://shopify/Shop/${shopId}`;
-    }
-  }
-  return undefined;
+  const shopId = shopIds(checkout).find(
+    (each): each is string => typeof each === "string" && /^[1-9]\d*$/.test(each),
+  );
+  return shopId === undefined ? undefined : `gid://shopify/Shop/${shopId}`;
 }

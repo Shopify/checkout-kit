@@ -2368,4 +2368,26 @@ describe("@shopify/checkout-kit-shop-pay/register", () => {
       },
     );
   });
+
+  describe("focus management", () => {
+    it("focuses the shadow button when idle, brings the popup forward while open, and restores focus on close", () => {
+      const checkout = renderShopPay({ button: "", target: "popup" });
+      const button = checkout.shadowRoot!.querySelector<HTMLButtonElement>(".shop-pay-button")!;
+      const buttonFocus = vi.spyOn(button, "focus");
+      const popup = createMockWindow();
+      vi.spyOn(window, "open").mockReturnValue(popup);
+
+      checkout.focus();
+      expect(buttonFocus).toHaveBeenCalledOnce();
+
+      buttonFocus.mockClear();
+      checkout.open();
+      checkout.focus();
+      expect(popup.focus).toHaveBeenCalledOnce();
+      expect(buttonFocus).not.toHaveBeenCalled();
+
+      checkout.close();
+      expect(buttonFocus).toHaveBeenCalledOnce();
+    });
+  });
 });

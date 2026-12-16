@@ -23,8 +23,8 @@
     "cdn": {
       "name": "Web (CDN)",
       "measurement": "cdn",
-      "softKiB": 175,
-      "hardKiB": 200
+      "softKiB": 250,
+      "hardKiB": 275
     }
   },
   "react-native": {

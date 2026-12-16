@@ -7,7 +7,7 @@ export interface WalletBootstrapResponse {
   readonly walletConfigs: ReadonlyArray<unknown>;
   readonly flags: ReadonlyArray<string>;
   readonly variantConfigs: ReadonlyArray<WalletBootstrapVariant>;
-  /** Set for a cart bootstrap; `null` for a Buy Now (product) bootstrap. */
+  /** Set for a cart bootstrap; `null` for a Buy now (product) bootstrap. */
   readonly cart: { readonly requiresShipping: boolean; readonly hasSellingPlan: boolean } | null;
   readonly buyerCountry: string;
   readonly buyerCurrency: string;
@@ -26,7 +26,7 @@ export interface WalletBootstrapVariant {
   readonly requiresShipping: boolean;
 }
 
-/** The selected variant and selling plan in Buy Now. */
+/** The selected variant and selling plan in Buy now. */
 export interface WalletBootstrapSelection {
   readonly variantId?: string | undefined;
   readonly sellingPlanId?: string | undefined;
@@ -86,7 +86,7 @@ function shopIdentifier(value: unknown): string | undefined {
 }
 
 /**
- * PW's initial context. A cart bootstrap supplies both flags. For Buy Now, shipping comes
+ * PW's initial context. A cart bootstrap supplies both flags. For Buy now, shipping comes
  * from the selected variant when the bootstrap lists it, otherwise from any listed variant
  * that needs it, and a selling plan counts when one is selected.
  */
@@ -106,7 +106,7 @@ export function portableWalletsContext(
 }
 
 /**
- * Whether a Buy Now bootstrap lists the variant: one of its product's variants, whose
+ * Whether a Buy now bootstrap lists the variant: one of its product's variants, whose
  * wallets and context the bootstrap already covers.
  */
 export function listsVariant(response: WalletBootstrapResponse, variantId: string): boolean {

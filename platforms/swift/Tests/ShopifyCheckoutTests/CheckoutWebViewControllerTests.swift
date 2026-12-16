@@ -449,6 +449,50 @@ class CheckoutWebViewControllerTests: XCTestCase {
         XCTAssertTrue(CheckoutWebView.preloadCache.contains(replacementView))
     }
 
+    /// The kit handles a completion after the app's completion callback, and an app can close
+    /// checkout in that callback. The kit must still discard a preload of the completed checkout
+    /// that the app requested while checkout was open. Otherwise the buyer sees the completed
+    /// checkout again the next time the app opens it.
+    func test_completion_whenAppClosesCheckoutInItsCallback_discardsReplacementPreload() async throws {
+        ShopifyCheckout.clearPreload()
+        defer { ShopifyCheckout.clearPreload() }
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        ShopifyCheckout.preload(checkout: url)
+        let viewController = CheckoutWebViewController(checkoutURL: CheckoutURLDecorator.decorate(url), entryPoint: nil)
+        viewController.loadViewIfNeeded()
+        let presentedView = try XCTUnwrap(viewController.checkoutView)
+        presentedView.messageIsMainFrame = { _ in true }
+        presentedView.messageRequestURL = { _ in nil }
+        presentedView.messageOrigin = { _ in MessageOrigin(scheme: "https", host: "shopify1.shopify.com", port: nil) }
+
+        let replacement = try XCTUnwrap(ShopifyCheckout.preload(checkout: url))
+        XCTAssertTrue(CheckoutWebView.preloadCache.hasEntry())
+        XCTAssertFalse(CheckoutWebView.preloadCache.contains(presentedView))
+
+        let completed = expectation(description: "the app receives the completion")
+        viewController.onComplete = { [weak viewController] _ in
+            viewController?.cleanUpCheckoutView()
+            completed.fulfill()
+        }
+        let discarded = expectation(description: "the kit discards the replacement preload")
+        replacement.onStateChange = { state in
+            if state == .idle(reason: .invalidated) {
+                discarded.fulfill()
+            }
+        }
+
+        presentedView.userContentController(
+            WKUserContentController(),
+            didReceive: MockScriptMessage(body: checkoutNotification(method: "ec.complete", total: 1000))
+        )
+
+        await fulfillment(of: [completed, discarded], timeout: 5.0, enforceOrder: true)
+        XCTAssertFalse(presentedView.isPresented)
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry(), "A completed checkout must not be shown again")
+        XCTAssertEqual(replacement.state, .idle(reason: .invalidated))
+        withExtendedLifetime(viewController) {}
+    }
+
     func test_checkoutViewDidFailWithError_doesNotCleanUpBeforeViewDisappears() throws {
         let viewController = TestableCheckoutWebViewController(checkoutURL: url, entryPoint: nil)
         viewController.loadViewIfNeeded()

@@ -760,7 +760,7 @@ class EmbeddedCheckoutProtocolBridgeTest {
     }
 
     @Test
-    fun `terminal error of noncached preload delivers lifecycle failure`() {
+    fun `terminal error of a preload that no checkout took delivers no lifecycle failure`() {
         val preloadedView = CheckoutWebView(activity, webMessageTransport).apply {
             loadCheckout("https://shopify.dev/cart/123", isPreload = true)
             setListener(mockListener)
@@ -774,7 +774,7 @@ class EmbeddedCheckoutProtocolBridgeTest {
         preloadBridge.receiveMessage(ecErrorMessage(severity = "unrecoverable"))
         shadowOf(Looper.getMainLooper()).idle()
 
-        verify(mockListener).onCheckoutViewFailedWithError(any())
+        verify(mockListener, Mockito.never()).onCheckoutViewFailedWithError(any())
     }
 
     @Test

@@ -44,7 +44,8 @@ final class PreloadCache {
     var now: () -> Date
     private var entry: Entry?
     private var keepAliveTimer: Timer?
-    private var expiryTimer: Timer?
+    /// Tests read it to fire the timer themselves.
+    private(set) var expiryTimer: Timer?
 
     private(set) var state: PreloadState = .idle()
 
@@ -84,7 +85,7 @@ final class PreloadCache {
         view.frame = Self.preloadFrame()
         self.entry = entry
         startKeepAlive(for: view)
-        startExpiryTimer(after: entry.remainingTTL)
+        startExpiryTimer(for: view, after: entry.remainingTTL)
         transition(to: .loading)
         return true
     }
@@ -126,6 +127,13 @@ final class PreloadCache {
             return nil
         }
 
+        // A presented view belongs to the controller that shows it, and that controller's cleanup
+        // detaches it. The entry stays cached for that presentation; the caller creates a new view.
+        guard !cached.view.isPresented else {
+            OSLogger.shared.debug("Preloaded checkout is already presented; creating a new webview")
+            return nil
+        }
+
         stopKeepAlive()
         stopExpiryTimer()
         cached.view.hasBeenPresented = true
@@ -152,8 +160,16 @@ final class PreloadCache {
             return false
         }
 
-        startExpiryTimer(after: cached.remainingTTL)
+        startExpiryTimer(for: view, after: cached.remainingTTL)
         return true
+    }
+
+    /// Ends a presentation whose controller the app released without the cleanup of a dismissal,
+    /// for example before it showed checkout. Does what that cleanup does for the cache.
+    func presentationDidEnd(for view: CheckoutWebView) {
+        // A later controller can present the cached view by now. Its own cleanup ends that presentation.
+        guard !view.isPresented else { return }
+        retainAfterPresentation(view)
     }
 
     func invalidate() {
@@ -176,8 +192,12 @@ final class PreloadCache {
         return entry != nil
     }
 
-    func hasEntry(for key: PreloadKey) -> Bool {
-        guard let entry, entry.key == key else {
+    /// Whether the cache holds a view of the checkout at `url`, whatever configuration decorated
+    /// either URL and whatever entry point either view has.
+    func hasEntry(forCheckout url: URL) -> Bool {
+        guard let entry,
+              CheckoutURLDecorator.undecorated(entry.key.url) == CheckoutURLDecorator.undecorated(url)
+        else {
             return false
         }
 
@@ -219,11 +239,11 @@ final class PreloadCache {
         stopKeepAlive()
         let timer = Timer.scheduledTimer(withTimeInterval: Self.keepAliveInterval, repeats: true) { [weak self, weak view] _ in
             Task { @MainActor in
+                guard let view else { return }
                 do {
-                    _ = try await view?.evaluateJavaScript("void 0")
+                    _ = try await view.evaluateJavaScript("void 0")
                 } catch {
-                    OSLogger.shared.debug("Preload keep-alive failed; invalidating preload cache")
-                    self?.keepAliveDidFail()
+                    self?.keepAliveDidFail(for: view)
                 }
             }
         }
@@ -231,19 +251,48 @@ final class PreloadCache {
         keepAliveTimer = timer
     }
 
-    private func startExpiryTimer(after interval: TimeInterval) {
+    private func startExpiryTimer(for view: CheckoutWebView, after interval: TimeInterval) {
         stopExpiryTimer()
-        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self, weak view] _ in
             Task { @MainActor in
-                self?.expire()
+                guard let view else { return }
+                self?.expiryTimerDidFire(for: view)
             }
         }
         timer.tolerance = min(interval / 2, 1)
         expiryTimer = timer
     }
 
+    /// `stopExpiryTimer()` cannot cancel a task that the timer already queued. That task can run
+    /// after the cache stored a newer view, or after checkout presented this one. So it expires
+    /// only the view that it was started for, while the cache holds that view off screen.
+    func expiryTimerDidFire(for view: CheckoutWebView) {
+        guard let cached = entry, cached.view === view, !view.isPresented else { return }
+        guard cached.isStale else {
+            // The run loop's clock can run ahead of the cache's clock: wait out the rest of the lifetime.
+            startExpiryTimer(for: view, after: cached.remainingTTL)
+            return
+        }
+
+        expire()
+    }
+
     func expire() {
         evict(with: .idle(reason: .expired))
+    }
+
+    /// A keep-alive call can fail after the cache stored a newer view, or after checkout took this
+    /// one: `view(for:)` stops the timer, not a call in flight. Such a late failure says nothing
+    /// about the cached preload, so only a failure of the cached view that checkout never took
+    /// evicts it.
+    func keepAliveDidFail(for view: CheckoutWebView) {
+        guard let cached = entry, cached.view === view, !view.hasBeenPresented else {
+            OSLogger.shared.debug("Ignoring a late preload keep-alive failure")
+            return
+        }
+
+        OSLogger.shared.debug("Preload keep-alive failed; invalidating preload cache")
+        keepAliveDidFail()
     }
 
     func keepAliveDidFail() {
@@ -432,19 +481,20 @@ class CheckoutWebView: WKWebView {
             guard let self else { return }
 
             let cacheContainsCompletedView = CheckoutWebView.preloadCache.contains(self)
-            let cacheContainsItsReplacement = if let loadedCheckoutURL, isPresented {
-                CheckoutWebView.preloadCache.hasEntry(for: PreloadKey(
-                    url: loadedCheckoutURL,
-                    entryPoint: entryPoint
-                ))
+            // The app's completion callback runs first and can end the presentation, so read
+            // `hasBeenPresented` here and not `isPresented`.
+            let cacheContainsAnotherViewOfIt = if let loadedCheckoutURL, hasBeenPresented {
+                CheckoutWebView.preloadCache.hasEntry(forCheckout: loadedCheckoutURL)
             } else {
                 false
             }
 
-            // A preload requested during presentation moves the visible view out of the cache.
-            // If the buyer then completes that checkout, discard its background replacement too;
-            // otherwise the completed cart could be shown when checkout is opened again.
-            guard cacheContainsCompletedView || cacheContainsItsReplacement else { return }
+            // The cache can hold another view of the checkout that this view showed: a preload
+            // requested during presentation, or a preload that another controller shows. If the
+            // buyer completes that checkout, discard that view too; otherwise the completed cart
+            // could be shown when checkout is opened again. That view can have another appearance
+            // or entry point, so match the checkout URL.
+            guard cacheContainsCompletedView || cacheContainsAnotherViewOfIt else { return }
             CheckoutWebView.preloadCache.evict(with: .idle(reason: .invalidated))
         }
         .on(CheckoutProtocol.windowOpen) { [weak self, externalURLHandler] request in
@@ -542,14 +592,38 @@ class CheckoutWebView: WKWebView {
 
     var isPreloadRequest = false
 
-    /// Latches true once the cached view is handed off for presentation. A
+    /// Latches true once the view is handed off for presentation, from the cache or new. A
     /// presented view is a live session, so its failures report the preload as
     /// invalidated rather than failed, even after dismissal or reuse.
     var hasBeenPresented = false
 
     /// Tracks whether this view is currently backing a presented checkout.
     /// Background preload requests must not replace or reload a live session.
-    var isPresented = false
+    ///
+    /// A controller presents the view with `beginPresentation(by:)`. That presentation ends when
+    /// the controller cleans up, or when the app releases the controller, also before it shows
+    /// checkout and so before any dismissal.
+    var isPresented: Bool {
+        get { presentingController != nil || isPresentedWithoutController }
+        set {
+            isPresentedWithoutController = newValue
+            if newValue {
+                hasBeenPresented = true
+            } else {
+                presentingController = nil
+            }
+        }
+    }
+
+    /// Weak, so that the presentation ends with the controller that owns it.
+    private weak var presentingController: UIViewController?
+    private var isPresentedWithoutController = false
+
+    /// Marks the view as presented for as long as `controller` lives, or until it cleans up.
+    func beginPresentation(by controller: UIViewController) {
+        presentingController = controller
+        hasBeenPresented = true
+    }
 
     /// Latches true once `checkout_kit_confirmation_reached` is recorded for this view.
     /// Without `ec.complete`, nothing evicts a preloaded view that reached the confirmation
@@ -697,8 +771,11 @@ class CheckoutWebView: WKWebView {
         checkoutNavigation = load(request)
     }
 
+    /// A preload that no controller took. The view's own state decides this, not the cache: the
+    /// cache stops reporting an entry past its TTL before the expiry timer fires, for example while
+    /// the app is suspended, and no buyer opened that preload either.
     private var isPreloadBackgrounded: Bool {
-        CheckoutWebView.preloadCache.contains(self) && !hasBeenPresented
+        isPreloadRequest && !hasBeenPresented
     }
 
     private func handleCachedViewFailure(

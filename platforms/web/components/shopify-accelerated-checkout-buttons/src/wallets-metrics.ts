@@ -34,7 +34,7 @@ export const WALLET_NAMES = {
   amazon_pay: true,
   buy_with_prime: true,
   buy_it_now: true,
-  // The "More payment options" link Buy Now shows under the wallets; it calls onCartRequest too.
+  // The "More payment options" link Buy now shows under the wallets; it calls onCartRequest too.
   more_payment_options: true,
 } as const;
 

@@ -3,6 +3,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Looper
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -10,6 +11,7 @@ import android.webkit.WebViewClient.ERROR_FAILED_SSL_HANDSHAKE
 import android.webkit.WebViewClient.ERROR_IO
 import android.webkit.WebViewClient.ERROR_TIMEOUT
 import androidx.activity.ComponentActivity
+import com.shopify.checkoutkit.internal.preload.PreloadCache
 import com.shopify.checkoutkit.internal.protocol.CheckoutProtocol
 import com.shopify.checkoutkit.internal.protocol.EmbeddedCheckoutProtocolBridge
 import com.shopify.checkoutkit.internal.telemetry.CheckoutKitTelemetry
@@ -68,6 +70,7 @@ class TelemetryIntegrationTest {
         ShopifyCheckout.configure { it.telemetry = originalConfiguration.telemetry }
         CheckoutWebView.clearCache()
         shadowOf(Looper.getMainLooper()).runToEndOfTasks()
+        CheckoutWebView.cacheClock = PreloadCache.Clock()
     }
 
     @Test
@@ -217,6 +220,65 @@ class TelemetryIntegrationTest {
 
         assertThat(recorder.errors).isEmpty()
         assertThat(recorder.durations).isEmpty()
+    }
+
+    @Test
+    fun `does not record render process metrics for a preload that outlived its ttl before expiry ran`() {
+        val clock = AdjustableCacheClock()
+        CheckoutWebView.cacheClock = clock
+        CheckoutWebView.preload(PRELOAD_URL, activity, FakeWebMessageTransport())
+        // idle() runs only due tasks, so the delayed expiry stays queued, as while the device sleeps.
+        shadowOf(Looper.getMainLooper()).idle()
+        val preloadedView = requireNotNull(CheckoutWebView.cachedPreloadViewForTesting())
+        clock.now += PRELOAD_TTL_MILLIS
+
+        preloadedView.CheckoutWebViewClient().onRenderProcessGone(preloadedView, mock<RenderProcessGoneDetail>())
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(recorder.errors).isEmpty()
+        assertThat(recorder.durations).isEmpty()
+        assertThat(recorder.readyDurations).isEmpty()
+    }
+
+    @Test
+    fun `does not record terminal protocol metrics for a preload that outlived its ttl before expiry ran`() {
+        val clock = AdjustableCacheClock()
+        CheckoutWebView.cacheClock = clock
+        val transport = FakeWebMessageTransport()
+        CheckoutWebView.preload(PRELOAD_URL, activity, transport)
+        shadowOf(Looper.getMainLooper()).idle()
+        val preloadedView = requireNotNull(CheckoutWebView.cachedPreloadViewForTesting())
+        val bridge = EmbeddedCheckoutProtocolBridge(
+            view = preloadedView,
+            webMessageTransport = transport,
+            protocolMessageExecutor = { command -> command.run() },
+        )
+        clock.now += PRELOAD_TTL_MILLIS
+
+        bridge.receiveMessage(ecErrorMessage())
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(recorder.errors).isEmpty()
+        assertThat(recorder.durations).isEmpty()
+        assertThat(recorder.readyDurations).isEmpty()
+    }
+
+    @Test
+    fun `records render process metrics for a presented preload after its ttl`() {
+        val clock = AdjustableCacheClock()
+        CheckoutWebView.cacheClock = clock
+        val transport = FakeWebMessageTransport()
+        CheckoutWebView.preload(PRELOAD_URL, activity, transport)
+        shadowOf(Looper.getMainLooper()).idle()
+        val view = CheckoutWebView.checkoutViewFor(PRELOAD_URL, activity, transport)
+        view.markPresented()
+        clock.now += PRELOAD_TTL_MILLIS
+
+        view.CheckoutWebViewClient().onRenderProcessGone(view, mock<RenderProcessGoneDetail>())
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(recorder.errors.map { it.category }).containsExactly(TelemetryErrorCategory.RenderProcess)
+        assertThat(recorder.durations.map { it.result }).containsExactly(TelemetryNavigationDurationResult.Failure)
     }
 
     @Test
@@ -496,6 +558,16 @@ class TelemetryIntegrationTest {
         """.trimMargin()
         return """{"jsonrpc":"2.0","method":"ec.error","params":{"error":$error}}"""
     }
+}
+
+private const val PRELOAD_URL = "https://checkout-sdk.myshopify.com/cart/secret"
+private const val PRELOAD_TTL_MILLIS = 5 * 60 * 1000L
+
+/** Moves the preload cache's time without running the delayed expiry. */
+private class AdjustableCacheClock : PreloadCache.Clock() {
+    var now = 1_000L
+
+    override fun elapsedRealtime(): Long = now
 }
 
 private const val CONFIRMATION_URL = "https://checkout-sdk.myshopify.com/checkouts/cn/synthetic/thank-you"

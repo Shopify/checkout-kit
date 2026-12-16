@@ -122,7 +122,7 @@ describe("resolveWalletConfiguration", () => {
       expect(Object.isFrozen(result.configuration.inputs)).toBe(true);
     });
 
-    it("resolves Buy Now with an optional selling plan", () => {
+    it("resolves Buy now with an optional selling plan", () => {
       expect(
         resolveWalletConfiguration(buyNow({ sellingPlanId: "gid://shopify/SellingPlan/1" })),
       ).toMatchObject({
@@ -194,23 +194,23 @@ describe("resolveWalletConfiguration", () => {
       });
     });
 
-    it("lets an empty cart identifier sit next to Buy Now input", () => {
+    it("lets an empty cart identifier sit next to Buy now input", () => {
       expect(resolveWalletConfiguration(buyNow({ cartId: "" }))).toMatchObject({
         status: "ready",
         configuration: { mode: "buy_now" },
       });
     });
 
-    it("lets empty Buy Now input sit next to a cart", () => {
+    it("lets empty Buy now input sit next to a cart", () => {
       expect(resolveWalletConfiguration(cart({ variantId: "", sellingPlanId: "" }))).toMatchObject({
         status: "ready",
         configuration: { mode: "cart" },
       });
     });
 
-    // A cart integration whose identifier ends up empty does not fall back to Buy Now:
-    // Buy Now also needs a product variant and getCart, which cart integrations never set.
-    it("rejects store context whose only cart or Buy Now input is an empty cart identifier", () => {
+    // A cart integration whose identifier ends up empty does not fall back to Buy now:
+    // Buy now also needs a product variant and getCart, which cart integrations never set.
+    it("rejects store context whose only cart or Buy now input is an empty cart identifier", () => {
       expect(resolveWalletConfiguration(cart({ cartId: "" }))).toEqual(CART);
     });
 
@@ -262,11 +262,11 @@ describe("resolveWalletConfiguration", () => {
       expect(resolveWalletConfiguration(buyNow({ variantId }))).toEqual(CART);
     });
 
-    it("rejects Buy Now without getCart", () => {
+    it("rejects Buy now without getCart", () => {
       expect(resolveWalletConfiguration(buyNow({ getCart: undefined }))).toEqual(CART);
     });
 
-    it("rejects Buy Now with a non-function getCart", () => {
+    it("rejects Buy now with a non-function getCart", () => {
       expect(resolveWalletConfiguration(buyNow({ getCart: "created-cart-reference" }))).toEqual(
         CART,
       );
@@ -495,19 +495,19 @@ describe("problems for the log", () => {
       ["store-domain is invalid"],
     ],
     [
-      "no cart or Buy Now input",
+      "no cart or Buy now input",
       context(),
-      ["set cart-id for a cart, or variant-id and onCartRequest for Buy Now"],
+      ["set cart-id for a cart, or variant-id and onCartRequest for Buy now"],
     ],
     [
       "a variant without onCartRequest",
       buyNow({ getCart: undefined }),
-      ["onCartRequest is missing for Buy Now"],
+      ["onCartRequest is missing for Buy now"],
     ],
     [
       "onCartRequest without a variant",
       buyNow({ variantId: undefined }),
-      ["variant-id is missing for Buy Now"],
+      ["variant-id is missing for Buy now"],
     ],
     [
       "a non-function onCartRequest",
@@ -515,7 +515,7 @@ describe("problems for the log", () => {
       ["onCartRequest isn't a function"],
     ],
     [
-      "a cart with Buy Now input",
+      "a cart with Buy now input",
       cart({ variantId: "gid://shopify/ProductVariant/1" }),
       ["cart-id can't be combined with variant-id, selling-plan-id or onCartRequest"],
     ],
@@ -564,7 +564,7 @@ describe("configuration parsers", () => {
     expect(resolveWalletConfiguration({ disabled: INVALID_INPUT })).toEqual(PRESENTATION);
   });
 
-  it("shows More payment options in Buy Now unless hidden", () => {
+  it("shows More payment options in Buy now unless hidden", () => {
     expect(resolveWalletConfiguration(buyNow())).toMatchObject({
       status: "ready",
       configuration: { mode: "buy_now", hideMorePaymentOptions: false },
@@ -656,7 +656,7 @@ describe("sameWalletConfiguration", () => {
     expect(sameWalletConfiguration(enabled.configuration, disabled.configuration)).toBe(true);
   });
 
-  it("treats a changed hideMorePaymentOptions as a different Buy Now configuration", () => {
+  it("treats a changed hideMorePaymentOptions as a different Buy now configuration", () => {
     const shown = resolveWalletConfiguration(buyNow());
     const hidden = resolveWalletConfiguration(buyNow({ hideMorePaymentOptions: true }));
     if (shown.status !== "ready" || hidden.status !== "ready") {

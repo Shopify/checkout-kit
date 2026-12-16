@@ -92,7 +92,7 @@ const INSTRUMENT_WALLET_NAMES: Readonly<Record<string, TelemetryWalletName>> = {
   AmazonPay: "amazon_pay",
   BuyWithPrime: "buy_with_prime",
   BuyItNow: "buy_it_now",
-  // The "More payment options" link Buy Now shows under the wallets.
+  // The "More payment options" link Buy now shows under the wallets.
   MoreOptions: "more_payment_options",
 };
 

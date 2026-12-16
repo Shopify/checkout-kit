@@ -329,7 +329,10 @@ export class ShopPay extends HTMLElementBase implements CheckoutMethods {
   }
 
   override focus(): void {
-    this.#presentation?.focus();
+    if (this.#presentation?.isActive()) return this.#presentation.focus();
+    const button = this.shadowRoot?.querySelector<HTMLButtonElement>(".shop-pay-button");
+    if (button) button.focus();
+    else super.focus();
   }
 
   connectedCallback(): void {

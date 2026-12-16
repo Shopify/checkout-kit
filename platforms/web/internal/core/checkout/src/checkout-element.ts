@@ -36,29 +36,14 @@ function overlaySlot(blocked: boolean) {
     ? "Your browser blocked the checkout window from opening."
     : "Continue your purchase in the";
   // oxfmt-ignore
-  return html`<slot name="${safe(name)}">
-<div class="overlay-content-wrapper">
-<div class="overlay-content">
-${safe(message)}<br />
-<button class="overlay-focus-button" id="${safe(actionId)}" type="button">
-${safe(blocked ? "Open checkout" : "checkout window")}
-</button>
-</div>
-<button class="overlay-close-button" id="${safe(`${name}-close-button`)}">
-Close
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
-<path d="M15.1 2.3L13.7.9 8 6.6 2.3.9.9 2.3 6.6 8 .9 13.7l1.4 1.4L8 9.4l5.7 5.7 1.4-1.4L9.4 8" />
-</svg>
-</button>
-</div>
-</slot>`;
+  return html`<slot name="${safe(name)}"><div class="overlay-content-wrapper"><div class="overlay-content">${safe(message)}<br><button class="overlay-focus-button" id="${safe(actionId)}" type="button">${safe(blocked ? "Open checkout" : "checkout window")}</button></div><button class="overlay-close-button" id="${safe(`${name}-close-button`)}" type="button">Close<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M15.1 2.3L13.7.9 8 6.6 2.3.9.9 2.3 6.6 8 .9 13.7l1.4 1.4L8 9.4l5.7 5.7 1.4-1.4L9.4 8"/></svg></button></div></slot>`;
 }
 
-const CHECKOUT_APPEARANCES = new Map<string, { colorScheme: string; branding: string }>([
-  ["app:light", { colorScheme: "light", branding: "app" }],
-  ["app:dark", { colorScheme: "dark", branding: "app" }],
-  ["app:automatic", { colorScheme: "automatic", branding: "app" }],
-  ["storefront", { colorScheme: "web_default", branding: "shop" }],
+const CHECKOUT_APPEARANCES = new Map<string, readonly [colorScheme: string, branding: string]>([
+  ["app:light", ["light", "app"]],
+  ["app:dark", ["dark", "app"]],
+  ["app:automatic", ["automatic", "app"]],
+  ["storefront", ["web_default", "shop"]],
 ]);
 
 // Built on first use rather than on import: server rendering has no document. Left unindented and
@@ -66,16 +51,7 @@ const CHECKOUT_APPEARANCES = new Map<string, { colorScheme: string; branding: st
 let shadowTemplate: HTMLTemplateElement | undefined;
 const checkoutShadowTemplate = () =>
   // oxfmt-ignore
-  (shadowTemplate ??= createTemplate(html`<div id="shopify-element-wrapper">
-<style>${safe(stylesText)}</style>
-<div class="Shopify-target">
-<dialog class="overlay" id="overlay">
-<div class="overlay-background" part="overlay" id="overlay-background">
-${overlaySlot(false)}${overlaySlot(true)}
-</div>
-</dialog>
-</div>
-</div>`));
+  (shadowTemplate ??= createTemplate(html`<div id="shopify-element-wrapper"><style>${safe(stylesText)}</style><div class="Shopify-target"><dialog class="overlay" id="overlay" aria-label="Checkout"><div class="overlay-background" part="overlay" id="overlay-background">${overlaySlot(false)}${overlaySlot(true)}</div></dialog></div></div>`));
 
 // Each element's overlay covers the page for its checkout of the moment, while the page shows it.
 // Its checkout changes in steps, as when an element closes one and opens the next, and the overlay
@@ -84,18 +60,24 @@ ${overlaySlot(false)}${overlaySlot(true)}
 // that run in a step are part of it. Its controls act on the checkout it covers when they're used.
 interface Overlay {
   readonly dialog: HTMLDialogElement;
+  /** The `overlay` part, which the page can hide. */
+  readonly scrim: HTMLElement;
   /**
-   * True while the page hides the element or its overlay, and so opts out of it. An overlay hidden
-   * with `::part(overlay)` reads as shown until its `display` transition ends.
+   * True while the page hides the element, an element it's in, or its overlay, and so opts out of
+   * it. An overlay hidden with `::part(overlay)` reads as shown until its `display` transition ends.
    */
   readonly hidden: () => boolean;
   checkout?: ShownCheckout;
   /** Up for its checkout when it last settled, rather than down for one the page hides. */
   covered?: boolean;
+  /** Element to return keyboard focus to once checkout closes. */
+  focus?: HTMLElement;
   steps: number;
   readonly windows: (WindowProxy | null)[];
   /** Stops it following the screen, while it's up. */
   screenWatch?: AbortController;
+  /** Settles it again as it or its scrim starts or stops showing on the screen, while it's up. */
+  boxWatch?: IntersectionObserver;
 }
 
 const overlays = new WeakMap<HTMLElement, Overlay>();
@@ -127,6 +109,17 @@ interface OpenCheckoutPresentationOptions {
   /** Called with the error when the overlay couldn't show it. */
   readonly onClose: (error?: unknown) => void;
   readonly onRetry?: () => void;
+  /**
+   * Sizes a `popup` target against the screen instead of the browser window, from these default
+   * lengths. Without it, a popup defaults to 600 × 600 within 90% of the browser window.
+   */
+  readonly screenFittedPopup?: ScreenFittedPopupDefaults;
+}
+
+/** Default lengths, in pixels, for a popup sized against the screen it opens on. */
+export interface ScreenFittedPopupDefaults {
+  readonly width: number;
+  readonly height: number;
 }
 
 interface PresentCheckoutWindowOptions {
@@ -182,8 +175,8 @@ export function applyCheckoutAppearance(
     logger.warn(`appearance="${appearance}" is not supported and will be ignored`);
   }
   if (params) {
-    url.searchParams.set("ec_color_scheme", params.colorScheme);
-    url.searchParams.set("ck_branding", params.branding);
+    url.searchParams.set("ec_color_scheme", params[0]);
+    url.searchParams.set("ck_branding", params[1]);
   }
 }
 
@@ -212,13 +205,20 @@ export function openCheckoutPresentation({
   onUnsafeTarget,
   onClose,
   onRetry,
+  screenFittedPopup,
 }: OpenCheckoutPresentationOptions): CheckoutPresentation {
   const unsafe = target === "_self" || target === "_parent" || target === "_top";
   if (unsafe) onUnsafeTarget(target);
   // A popup opens a window of its own. Any other target, such as `auto`, opens the one it names.
   const checkoutWindow =
     target === "popup"
-      ? window.open(src, "", getPopupFeatures(element))
+      ? window.open(
+          src,
+          "",
+          screenFittedPopup
+            ? getScreenFittedPopupFeatures(element, screenFittedPopup)
+            : getPopupFeatures(element),
+        )
       : window.open(src, unsafe ? "auto" : target);
 
   return presentCheckoutWindow({ element, checkoutWindow, onClose, onRetry });
@@ -242,10 +242,16 @@ export function presentCheckoutWindow({
     blocked: checkoutWindow === null && onRetry !== undefined,
     retry: onRetry,
     isActive: () => !signal.aborted,
-    focus: () => checkoutWindow?.focus(),
+    focus: () => {
+      if (!signal.aborted) checkoutWindow?.focus();
+    },
     show() {
       if (signal.aborted || !overlay) return;
       changeCheckout(element, () => {
+        if (!overlay.focus) {
+          const active = activeControl(element);
+          overlay.focus = active instanceof HTMLElement ? active : element;
+        }
         // The checkout it covered, such as another of the element's, closes as for `open()`.
         const previous = overlay.checkout;
         overlay.checkout = presentation;
@@ -260,7 +266,7 @@ export function presentCheckoutWindow({
         abortController.abort();
         if (overlay?.checkout === presentation) overlay.checkout = undefined;
         if (overlay) overlay.windows.push(checkoutWindow);
-        else checkoutWindow?.close();
+        else if (checkoutWindow && !checkoutWindow.closed) checkoutWindow.close();
       });
       if (reason !== "retry") onClose(reason);
     },
@@ -285,15 +291,37 @@ export function changeCheckout(element: HTMLElement, change: () => void): void {
   const overlay = overlayOf(element);
   if (!overlay) return change();
   overlay.steps++;
+  let restore: HTMLElement | undefined;
   try {
     change();
   } finally {
     try {
-      if (overlay.steps === 1) settle(overlay, element);
+      if (overlay.steps === 1) {
+        settle(overlay, element);
+        if (!overlay.checkout) {
+          restore = overlay.focus;
+          overlay.focus = undefined;
+        }
+      }
     } finally {
       overlay.steps--;
     }
   }
+  if (restore && element.isConnected) {
+    const active = activeControl(element);
+    if (!active || element.contains(active)) {
+      (restore.isConnected ? restore : element).focus();
+    }
+  }
+}
+
+function activeControl(stop: HTMLElement): Element | undefined {
+  let active = document.activeElement;
+  for (let inner: Element | null | undefined; active && active !== stop; active = inner) {
+    inner = active.shadowRoot?.activeElement;
+    if (!inner) break;
+  }
+  return active && !active.matches("body,html") ? active : undefined;
 }
 
 // The overlay covers its checkout unless the page hides it. Opening or closing it runs the page's
@@ -323,13 +351,17 @@ function settle(overlay: Overlay, element: HTMLElement): void {
     }
   } while ((overlay.checkout !== checkout || covers() !== covered) && ++rounds < OVERLAY_ROUNDS);
   // Now that it's up, its box can show a zoom that its first fit missed.
-  if (dialog.open) followScreen(overlay);
-  else {
+  if (dialog.open) {
+    followScreen(overlay);
+    followBox(overlay, element);
+  } else {
     overlay.screenWatch?.abort();
     overlay.screenWatch = undefined;
+    overlay.boxWatch?.disconnect();
+    overlay.boxWatch = undefined;
   }
   for (const each of windows.splice(0)) {
-    if (each !== overlay.checkout?.checkoutWindow) each?.close();
+    if (each && !each.closed && each !== overlay.checkout?.checkoutWindow) each.close();
   }
   if (rounds === OVERLAY_ROUNDS && covers()) loggers.get(element)?.warn(OVERLAY_UNSETTLED_WARNING);
 }
@@ -362,18 +394,35 @@ function followScreen(overlay: Overlay): void {
   for (const type of ["resize", "scroll"]) viewport.addEventListener(type, fit, { signal });
 }
 
+// The page can hide an element that the element is in at any time, as a listener's later update
+// does, and the overlay that's up then stops showing: a modal that can't be seen leaves the page
+// inert with nothing to close. Content that the page skips, as a closed `<details>` does, keeps the
+// size it had, so only its showing tells. The page can hide the scrim with `::part(overlay)` too,
+// which stops showing only as its `display` transition ends, after a settle that read it as shown,
+// while the dialog still shows. So while it's up, it settles again when either starts or stops
+// showing and the page hides it, as when the page hides it as it opens.
+function followBox(overlay: Overlay, element: HTMLElement): void {
+  const { dialog, scrim } = overlay;
+  const Observer = dialog.ownerDocument.defaultView?.IntersectionObserver;
+  if (overlay.boxWatch || typeof Observer !== "function") return;
+  overlay.boxWatch = new Observer(() => {
+    if (overlay.covered && overlay.hidden()) changeCheckout(element, () => {});
+  });
+  overlay.boxWatch.observe(dialog);
+  overlay.boxWatch.observe(scrim);
+}
+
 // Element.currentCSSZoom gives the zoom of an element with a box, also the zoom of an ancestor in a
 // closed shadow root that the flat tree walk can't reach. It gives 1 for an element without a box,
 // as the overlay is before it opens. So the walk multiplies the zoom of each element until one with
 // a box gives its currentCSSZoom. Safari doesn't have it, nor Chrome before 128 or Firefox before
 // 126. There, the box of the open overlay is the lengths it has times its zoom, also a zoom in a
-// closed shadow root. A browser that gives a box in its own lengths gives 1 there, as a box without
-// a zoom does, and then the walk goes to the root, as it does for the overlay before it opens.
+// closed shadow root. Before it opens, a popover beside it gives that box (zoomBeside). A browser
+// that gives a box in its own lengths gives 1 there, as a box without a zoom does, and then the
+// walk goes to the root, as it does in a browser without popovers.
 function zoomOf(dialog: HTMLDialogElement): number {
   if (typeof dialog.currentCSSZoom !== "number") {
-    const { width, height } = dialog.getBoundingClientRect();
-    const zoom =
-      (width + height) / (parseFloat(dialog.style.width) + parseFloat(dialog.style.height));
+    const zoom = dialog.open ? zoomOfBox(dialog) : zoomBeside(dialog);
     if (zoom > 0 && Math.abs(zoom - 1) > 0.001) return zoom;
   }
   let zoom = 1;
@@ -386,6 +435,34 @@ function zoomOf(dialog: HTMLDialogElement): number {
   return zoom;
 }
 
+/** The box of an element, divided by the lengths it has. */
+function zoomOfBox(element: HTMLElement): number {
+  const { width, height } = element.getBoundingClientRect();
+  return (width + height) / (parseFloat(element.style.width) + parseFloat(element.style.height));
+}
+
+// The overlay focuses its button as it opens, and the browser scrolls the page to a button off the
+// screen. So its first fit needs its zoom before it has a box. A popover beside it, with the zoom
+// the overlay has of its own, takes the same zoom, and its box in the top layer, where the overlay
+// opens, is out of reach of the page's transforms. It shows no content and takes no focus, and it
+// is gone before the page paints.
+function zoomBeside(dialog: HTMLDialogElement): number {
+  const probe = dialog.ownerDocument.createElement("div");
+  if (typeof probe.showPopover !== "function") return NaN;
+  probe.popover = "manual";
+  probe.style.cssText = "visibility:hidden;border:0;padding:0;width:100px;height:100px";
+  probe.style.zoom = window.getComputedStyle(dialog).zoom;
+  dialog.after(probe);
+  try {
+    probe.showPopover();
+    return zoomOfBox(probe);
+  } catch {
+    return NaN;
+  } finally {
+    probe.remove();
+  }
+}
+
 function flatTreeParent(element: Element): Element | null {
   const { host } = element.getRootNode() as Partial<ShadowRoot>;
   return element.assignedSlot ?? element.parentElement ?? host ?? null;
@@ -395,13 +472,16 @@ function flatTreeParent(element: Element): Element | null {
 function overlayOf(element: HTMLElement): Overlay | undefined {
   const existing = overlays.get(element);
   if (existing) return existing;
-  const dialog = element.shadowRoot?.querySelector<HTMLDialogElement>("#overlay");
-  const background = element.shadowRoot?.querySelector<HTMLElement>("#overlay-background");
+  const root = element.shadowRoot;
+  const dialog = root?.getElementById("overlay") as HTMLDialogElement | null | undefined;
+  const background = root?.getElementById("overlay-background");
   if (!dialog || !background) return;
   const shown: Overlay = {
     dialog,
+    scrim: background,
+    // A modal in a hidden element can't be seen, yet it leaves the page inert.
     hidden: () =>
-      [element, background].some((each) => window.getComputedStyle(each).display === "none"),
+      !displayed(element, dialog) || window.getComputedStyle(background).display === "none",
     steps: 0,
     windows: [],
   };
@@ -446,6 +526,22 @@ function overlayOf(element: HTMLElement): Overlay | undefined {
   return shown;
 }
 
+// Shown unless the page hides it, or an element it's in as the page renders it, with `display: none`.
+// The walk can't reach an element in a closed shadow root that the element is slotted into, and it
+// doesn't see content that the page skips, as a closed `<details>`, `hidden="until-found"` and
+// `content-visibility: hidden` do. There, the browser's layout shows it: on the page, the box that
+// the overlay opens in goes with the element's, and checkVisibility() reads skipped content as
+// hidden. A `visibility` that hides the element doesn't hide the overlay, as browsers show a modal
+// dialog as `visible`, nor does an element with `display: contents`, whose own box is gone.
+function displayed(element: Element, dialog: HTMLDialogElement): boolean {
+  for (let each: Element | null = element; each; each = flatTreeParent(each)) {
+    if (window.getComputedStyle(each).display === "none") return false;
+  }
+  const box = dialog.parentElement;
+  if (!element.isConnected || !box) return true;
+  return box.getClientRects().length !== 0 && box.checkVisibility?.() !== false;
+}
+
 // An event on the scrim or its built-in text. The built-in buttons act for themselves, and so does
 // whatever the page slots in, which may be selected, edited or have controls of its own.
 function isOnOverlay(event: Event, dialog: HTMLDialogElement): boolean {
@@ -479,11 +575,10 @@ export function isCheckoutMessageFromPresentation(
   event: MessageEvent,
   presentation: CheckoutPresentation | undefined,
 ): presentation is CheckoutPresentation {
-  return (
-    presentation !== undefined &&
-    presentation.isActive() &&
-    presentation.checkoutWindow !== null &&
-    event.source === presentation.checkoutWindow
+  return Boolean(
+    presentation?.isActive() &&
+    presentation.checkoutWindow &&
+    event.source === presentation.checkoutWindow,
   );
 }
 
@@ -497,22 +592,15 @@ export function validateCheckoutMessageOrigin(
     throw new Error("Dropped message because src is invalid or unset");
   }
 
-  let origin: URL;
-  try {
-    origin = new URL(event.origin);
-  } catch {
+  const origin = checkoutSourceURL(event.origin);
+  if (!origin) {
     throw new Error(`Dropped message from non-HTTPS origin "${event.origin}"`);
   }
 
-  if (origin.protocol !== "https:") {
-    throw new Error(`Dropped message from non-HTTPS origin "${event.origin}"`);
-  }
-
-  const configured = configuredOrigins.includes("*") ? null : configuredOrigins;
-  if (configured === null) return;
+  if (configuredOrigins.includes("*")) return;
 
   const patterns = [src.origin, ...SHOP_APP_ORIGIN_PATTERNS];
-  for (const entry of configured) {
+  for (const entry of configuredOrigins) {
     if (isValidOriginPattern(entry)) {
       patterns.push(entry);
     } else {
@@ -550,31 +638,54 @@ export function rejectCheckoutMessage(
 const CONTACT_LINK_PROTOCOLS: ReadonlySet<string> = new Set(["mailto:", "tel:"]);
 
 /**
+ * Opens a `mailto:` or `tel:` URL through a detached anchor instead of
+ * `window.open`: WebKit creates and focuses an empty tab for `window.open`
+ * before handing off external schemes, whereas anchor activation checks the
+ * scheme first, honors `target="_blank"` for webmail handlers, and keeps the
+ * synthetic click off the host DOM.
+ */
+function openContactLink(href: string): void {
+  const link = document.createElement("a");
+  link.href = href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.click();
+}
+
+/**
  * Handles an `ec.window.open_request` delegation and returns a UCP result for
  * the negotiated `version`. A validated `https:`, `mailto:` or `tel:` URL opens
- * in a new window, never the host page, which may be framing checkout. Invalid
- * URLs and other schemes are rejected (and warned about) rather than opened.
+ * in a new window or external handler, never the host page, which may be framing
+ * checkout. Invalid URLs and other schemes are rejected (and warned about)
+ * rather than opened.
  */
 export function handleWindowOpenRequest(
   request: WindowOpenRequest,
   version: string,
   logger: Logger,
 ): WindowOpenResult {
+  const reject = (message: string) => {
+    logger.warn(WINDOW_OPEN_INVALID_URL_WARNING);
+    return windowOpenRejected(message, version);
+  };
   let targetUrl: URL;
   try {
     targetUrl = new URL(request.url);
   } catch {
-    logger.warn(WINDOW_OPEN_INVALID_URL_WARNING);
-    return windowOpenRejected("url is not a valid URL", version);
+    return reject("url is not a valid URL");
   }
 
-  if (targetUrl.protocol !== "https:" && !CONTACT_LINK_PROTOCOLS.has(targetUrl.protocol)) {
-    logger.warn(WINDOW_OPEN_INVALID_URL_WARNING);
-    return windowOpenRejected("url must use https, mailto, or tel scheme", version);
+  if (targetUrl.protocol === "https:") {
+    window.open(targetUrl.href, "_blank", "noopener");
+    return windowOpenSuccess(version);
   }
 
-  window.open(targetUrl.href, "_blank", "noopener");
-  return windowOpenSuccess(version);
+  if (CONTACT_LINK_PROTOCOLS.has(targetUrl.protocol)) {
+    openContactLink(targetUrl.href);
+    return windowOpenSuccess(version);
+  }
+
+  return reject("url must use https, mailto, or tel scheme");
 }
 
 function getPopupFeatures(element: HTMLElement): string {
@@ -595,19 +706,73 @@ function getPopupFeatures(element: HTMLElement): string {
     );
     return `${length}=${size},${start}=${Math.floor((windowLength - size) / 2) + screenOffset}`;
   };
-  return `${side(
-    "width",
-    "left",
-    DEFAULT_POPUP_WIDTH,
-    window.outerWidth,
-    window.screenLeft,
-  )},${side(
+  const { outerWidth, outerHeight, screenLeft, screenTop } = window;
+  return `${side("width", "left", DEFAULT_POPUP_WIDTH, outerWidth, screenLeft)},${side(
     "height",
     "top",
     DEFAULT_POPUP_HEIGHT,
-    window.outerHeight,
-    window.screenTop,
-  )},scrollbars=yes,status=no,toolbar=no,resizable=yes`;
+    outerHeight,
+    screenTop,
+  )},${POPUP_CHROME_FEATURES}`;
+}
+
+const POPUP_CHROME_FEATURES = "scrollbars=yes,status=no,toolbar=no,resizable=yes";
+
+/**
+ * Each side is the page's length for it, or the default, within the screen's available area: all of
+ * its width, and 90% of its height. The popup is centred on that screen when its origin is known,
+ * or over the browser window on any axis without a screen origin so it stays on the opener's monitor.
+ */
+function getScreenFittedPopupFeatures(
+  element: HTMLElement,
+  defaults: ScreenFittedPopupDefaults,
+): string {
+  const style = window.getComputedStyle(element);
+  const screen: Screen & { availLeft?: number; availTop?: number } = window.screen;
+  const side = (
+    length: "width" | "height",
+    start: "left" | "top",
+    fallback: number,
+    maxLength: number,
+    centerStart: number,
+    centerLength: number,
+  ) => {
+    const custom = style.getPropertyValue(`--shopify-checkout-dialog-${length}`);
+    const parsed = custom ? Number.parseInt(custom, 10) : Number.NaN;
+    const desired = Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+    const size = Math.min(desired, maxLength);
+    const position = centerStart + Math.floor((centerLength - size) / 2);
+    return `${length}=${size},${start}=${position}`;
+  };
+  // A screen reporting no area of its own (a headless browser) falls back to the browser window.
+  const screenWidth = screen.availWidth > 0 ? screen.availWidth : window.outerWidth;
+  const screenHeight = screen.availHeight > 0 ? screen.availHeight : window.outerHeight;
+  const availLeft = screen.availLeft;
+  const availTop = screen.availTop;
+  const hasScreenX =
+    screen.availWidth > 0 && typeof availLeft === "number" && Number.isFinite(availLeft);
+  const hasScreenY =
+    screen.availHeight > 0 && typeof availTop === "number" && Number.isFinite(availTop);
+  const centerLeft = hasScreenX ? availLeft : window.outerWidth > 0 ? window.screenLeft : 0;
+  const centerWidth = hasScreenX
+    ? screen.availWidth
+    : window.outerWidth > 0
+      ? window.outerWidth
+      : screenWidth;
+  const centerTop = hasScreenY ? availTop : window.outerHeight > 0 ? window.screenTop : 0;
+  const centerHeight = hasScreenY
+    ? screen.availHeight
+    : window.outerHeight > 0
+      ? window.outerHeight
+      : screenHeight;
+  return `${side("width", "left", defaults.width, screenWidth, centerLeft, centerWidth)},${side(
+    "height",
+    "top",
+    defaults.height,
+    Math.round(screenHeight * 0.9),
+    centerTop,
+    centerHeight,
+  )},${POPUP_CHROME_FEATURES}`;
 }
 
 function isValidOriginPattern(pattern: string): boolean {
@@ -616,12 +781,9 @@ function isValidOriginPattern(pattern: string): boolean {
   try {
     const url = new URL(pattern);
     return (
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      url.username === "" &&
-      url.password === "" &&
+      /^https?:$/.test(url.protocol) &&
       url.pathname === "/" &&
-      url.search === "" &&
-      url.hash === ""
+      url.username + url.password + url.search + url.hash === ""
     );
   } catch {
     return false;
@@ -652,10 +814,8 @@ function originMatchesPattern(pattern: string, origin: URL): boolean {
   return host !== suffixHost && host.endsWith(`.${suffixHost}`);
 }
 
-function normalizedOriginPort(protocol: string, port: string | undefined): string {
-  if (port === undefined) return "";
-  if ((protocol === "http" && port === "80") || (protocol === "https" && port === "443")) {
-    return "";
-  }
-  return port;
+function normalizedOriginPort(protocol: string, port = ""): string {
+  return (protocol === "http" && port === "80") || (protocol === "https" && port === "443")
+    ? ""
+    : port;
 }

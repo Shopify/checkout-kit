@@ -1,5 +1,7 @@
+import EmbeddedCheckoutProtocol
 @testable import ShopifyCheckoutKit
 import SwiftUI
+import WebKit
 import XCTest
 
 @MainActor
@@ -55,6 +57,216 @@ class CheckoutViewControllerTests: XCTestCase {
         XCTAssertTrue(webViewController.checkoutView === preloadedView)
         withExtendedLifetime(preload) {}
     }
+
+    /// A second controller can ask for a preload that a first controller shows: for example, a SwiftUI
+    /// `ShopifyCheckout` whose identity changes before SwiftUI dismantles the old one.
+    func testSecondControllerForAPresentedPreloadKeepsItsOwnViewAfterTheFirstIsCleanedUp() throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = ShopifyCheckout.preload(checkout: checkoutURL)
+        let secondDelegate = MockCheckoutDelegate()
+        let first = CheckoutViewController(checkout: checkoutURL)
+        let second = CheckoutViewController(checkout: checkoutURL, delegate: secondDelegate)
+        let firstContent = try XCTUnwrap(first.topViewController as? CheckoutWebViewController)
+        let secondContent = try XCTUnwrap(second.topViewController as? CheckoutWebViewController)
+        let preloadedView = try XCTUnwrap(firstContent.checkoutView)
+        let secondView = try XCTUnwrap(secondContent.checkoutView)
+        firstContent.loadViewIfNeeded()
+        secondContent.loadViewIfNeeded()
+
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(preloadedView), "The first controller must reuse the preload")
+        XCTAssertFalse(secondView === preloadedView, "A presented preload must not be given to a second controller")
+
+        ShopifyCheckout.dismantleUIViewController(first, coordinator: ())
+
+        XCTAssertTrue(secondContent.checkoutView === secondView)
+        XCTAssertTrue(secondView.isPresented)
+        XCTAssertTrue(secondView.superview === secondContent.view)
+        XCTAssertTrue(secondView.viewDelegate === secondContent)
+        XCTAssertNotNil(secondView.client)
+        let link = CheckoutLink(url: checkoutURL)
+        XCTAssertEqual(secondView.linkActionProvider?(link), .default)
+        XCTAssertEqual(secondDelegate.clickedLinks, [link])
+        XCTAssertTrue(
+            CheckoutWebView.preloadCache.contains(preloadedView),
+            "Cleanup of the first controller keeps its preload for a later checkout"
+        )
+        XCTAssertEqual(preload?.state, .loading)
+        withExtendedLifetime(preload) {}
+    }
+
+    /// An app can remove a checkout in its completion callback. The kit handles the completion after
+    /// that callback, and it must still discard the preload of the completed checkout, also when
+    /// another controller shows that preload.
+    func testCompletionInASecondControllerThatTheAppRemovesInItsCallbackDiscardsThePreload() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let secondDelegate = MockCheckoutDelegate()
+        let first = CheckoutViewController(checkout: checkoutURL)
+        let second = CheckoutViewController(checkout: checkoutURL, delegate: secondDelegate)
+        let firstContent = try XCTUnwrap(first.topViewController as? CheckoutWebViewController)
+        let secondContent = try XCTUnwrap(second.topViewController as? CheckoutWebViewController)
+        firstContent.loadViewIfNeeded()
+        secondContent.loadViewIfNeeded()
+        let preloadedView = try XCTUnwrap(firstContent.checkoutView)
+        let secondView = try XCTUnwrap(secondContent.checkoutView)
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(preloadedView), "The first controller must reuse the preload")
+        XCTAssertFalse(secondView === preloadedView)
+        secondView.messageIsMainFrame = { _ in true }
+        secondView.messageRequestURL = { _ in nil }
+        let completed = expectation(description: "the app receives the completion of the second checkout")
+        secondDelegate.onComplete = {
+            ShopifyCheckout.dismantleUIViewController(second, coordinator: ())
+            completed.fulfill()
+        }
+        let discarded = expectation(description: "the kit discards the preload of the completed checkout")
+        preload.onStateChange = { state in
+            if state == .idle(reason: .invalidated) {
+                discarded.fulfill()
+            }
+        }
+
+        secondView.userContentController(
+            WKUserContentController(),
+            didReceive: MockScriptMessage(body: Self.completeNotification)
+        )
+        await fulfillment(of: [completed], timeout: 5.0)
+        ShopifyCheckout.dismantleUIViewController(first, coordinator: ())
+
+        await fulfillment(of: [discarded], timeout: 5.0)
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry(), "A completed checkout must not be shown again")
+        XCTAssertEqual(secondDelegate.completeEvents.count, 1)
+        withExtendedLifetime(preload) {}
+    }
+
+    /// An app can make a controller and release it before it shows checkout. The presentation of
+    /// that controller ends with it, so the next controller reuses the preload and reports its state.
+    func testControllerReleasedBeforeItShowsCheckoutLeavesThePreloadToTheNextController() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        weak var releasedContent: CheckoutWebViewController?
+        var preloadedView: CheckoutWebView?
+        do {
+            let released = CheckoutViewController(checkout: checkoutURL)
+            releasedContent = released.topViewController as? CheckoutWebViewController
+            preloadedView = releasedContent?.checkoutView
+        }
+        try await waitForRelease { releasedContent }
+        let view = try XCTUnwrap(preloadedView)
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(view))
+        XCTAssertFalse(view.isPresented, "A released controller no longer presents the preload")
+
+        let next = CheckoutViewController(checkout: checkoutURL)
+        let nextContent = try XCTUnwrap(next.topViewController as? CheckoutWebViewController)
+        XCTAssertTrue(nextContent.checkoutView === view, "The next controller must reuse the preload")
+
+        ShopifyCheckout.clearPreload()
+        ShopifyCheckout.dismantleUIViewController(next, coordinator: ())
+
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+    }
+
+    /// An app can make two controllers for one preload, clear the preload while both exist, and
+    /// release the first before it shows checkout. The handle must still report the cleared preload
+    /// when the app then removes the second controller, which shows another view.
+    func testControllerReleasedBeforeItShowsCheckoutReportsTheClearedPreload() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let invalidated = expectation(description: "the handle reports the cleared preload")
+        preload.onStateChange = { state in
+            if state == .idle(reason: .invalidated) {
+                invalidated.fulfill()
+            }
+        }
+        weak var releasedContent: CheckoutWebViewController?
+        let second: CheckoutViewController
+        do {
+            let released = CheckoutViewController(checkout: checkoutURL)
+            releasedContent = released.topViewController as? CheckoutWebViewController
+            second = CheckoutViewController(checkout: checkoutURL)
+            ShopifyCheckout.clearPreload()
+            withExtendedLifetime(released) {}
+        }
+
+        try await waitForRelease { releasedContent }
+        ShopifyCheckout.dismantleUIViewController(second, coordinator: ())
+
+        await fulfillment(of: [invalidated], timeout: 5.0)
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+    }
+
+    /// The cache keeps the preload of a controller that the app released before it showed checkout
+    /// only for the rest of its TTL. Then the preload expires with no other call.
+    func testPreloadOfAControllerReleasedBeforeItShowsCheckoutExpiresOnItsOwn() async throws {
+        let cache = CheckoutWebView.preloadCache
+        let start = Date()
+        var now = start
+        cache.now = { now }
+        defer { cache.now = Date.init }
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let expired = expectation(description: "the retained preload expires")
+        preload.onStateChange = { state in
+            if state == .idle(reason: .expired) {
+                expired.fulfill()
+            }
+        }
+        weak var releasedContent: CheckoutWebViewController?
+        var preloadedView: CheckoutWebView?
+        do {
+            let released = CheckoutViewController(checkout: checkoutURL)
+            releasedContent = released.topViewController as? CheckoutWebViewController
+            preloadedView = releasedContent?.checkoutView
+        }
+        XCTAssertFalse(cache.hasActiveExpiryTimer(), "Presentation pauses preload expiry")
+
+        // Leave 0.2 seconds of the TTL, so that the release arms an expiry timer that fires soon.
+        now = start.addingTimeInterval(5 * 60 - 0.2)
+        try await waitForRelease { releasedContent }
+        let view = try XCTUnwrap(preloadedView)
+        XCTAssertFalse(view.isPresented, "A released controller no longer presents the preload")
+        try await waitForExpiryTimer(of: cache)
+
+        // The timer finds the preload stale only once the clock passes the TTL. Nothing else reads
+        // the cache before the expectation, so only the expiry timer can end the preload.
+        now = start.addingTimeInterval(5 * 60 + 1)
+        await fulfillment(of: [expired], timeout: 5.0)
+        XCTAssertEqual(preload.state, .idle(reason: .expired))
+        XCTAssertFalse(cache.contains(view))
+        XCTAssertFalse(cache.hasEntry())
+        XCTAssertFalse(cache.hasActiveExpiryTimer())
+    }
+
+    /// UIKit can release a controller some time after the app drops its last reference.
+    private func waitForRelease(of controller: () -> AnyObject?) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while controller() != nil, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertNil(controller(), "The app released the first controller")
+    }
+
+    /// A released controller ends its presentation on the main actor after its deinit, and that
+    /// arms the expiry timer of the preload.
+    private func waitForExpiryTimer(of cache: PreloadCache) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while !cache.hasActiveExpiryTimer(), Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(cache.hasActiveExpiryTimer(), "The release of the controller restarts preload expiry")
+    }
+
+    private static let completeNotification = """
+    {"jsonrpc":"2.0","method":"ec.complete","params":{"checkout":{
+      "currency":"USD",
+      "id":"checkout-1",
+      "line_items":[],
+      "links":[{"type":"privacy_policy","url":"https://example.com/privacy"}],
+      "messages":[],
+      "status":"completed",
+      "totals":[{"amount":1000,"type":"total"}],
+      "ucp":{"payment_handlers":{},"version":"\(EmbeddedCheckoutProtocol.specVersion)"}
+    }}}
+    """
 
     func testEntryPointInitDecoratesCheckoutURL() throws {
         let viewController = CheckoutViewController(

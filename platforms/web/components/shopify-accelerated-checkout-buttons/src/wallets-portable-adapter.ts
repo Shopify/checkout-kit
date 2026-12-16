@@ -321,7 +321,7 @@ class PortableWalletsAdapter implements WalletAdapter {
     }
   }
 
-  /** The session controller calls this only once Buy Now wallets are ready. */
+  /** The session controller calls this only once Buy now wallets are ready. */
   updateBuyNow(inputs: BuyNowInputsSnapshot): boolean {
     const active = this.#active;
     const update = active?.lease?.updateBuyNow;
@@ -461,7 +461,7 @@ function setCartAttributes(
   child.setAttribute("surface", TELEMETRY_WALLETS_SURFACE);
   // PW's telemetry reports the shop, as the Online Store's container sets it.
   if (configuration.shopId !== undefined) child.setAttribute("shop-id", configuration.shopId);
-  // The initial context. After a cart update or an in-place Buy Now update, the DataSource
+  // The initial context. After a cart update or an in-place Buy now update, the DataSource
   // sends PW the new one.
   child.toggleAttribute("requires-shipping", context.requiresShipping);
   child.toggleAttribute("has-selling-plan", context.hasSellingPlan);
@@ -471,7 +471,7 @@ function setCartAttributes(
   if (request.mode === "buy_now") {
     child.setAttribute("page-type", "product");
     // PW's container shows "More payment options" only when asked, since Liquid carts have
-    // their own checkout button. Buy Now asks unless the merchant hid it; cart mode never
+    // their own checkout button. Buy now asks unless the merchant hid it; cart mode never
     // does. PW still leaves it out when Buy it now is the only wallet.
     child.toggleAttribute("more-payment-options", request.hideMorePaymentOptions !== true);
   }

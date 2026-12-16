@@ -16,7 +16,7 @@ export interface WalletConsentNotice {
 
 /** The consent notices the wallet bootstrap returned, already translated for the buyer. */
 export interface WalletBuyerConsent {
-  /** Shown while the cart or Buy Now variant has a selling plan (a subscription or deferred purchase). */
+  /** Shown while the cart or Buy now variant has a selling plan (a subscription or deferred purchase). */
   readonly subscription?: WalletConsentNotice;
   /**
    * Returned only for a Managed Markets buyer: shown in every case, in place of the
@@ -29,7 +29,7 @@ export interface WalletBuyerConsent {
 
 /**
  * Reads the bootstrap's `buyerConsent`. Lenient: a missing or malformed notice is left out rather
- * than failing the bootstrap, so a cart or Buy Now variant without a selling plan never loses its
+ * than failing the bootstrap, so a cart or Buy now variant without a selling plan never loses its
  * wallets over it. The session controller decides what a missing notice means when one is needed.
  * A malformed Managed Markets notice reads as `null`, since that buyer always needs it.
  */

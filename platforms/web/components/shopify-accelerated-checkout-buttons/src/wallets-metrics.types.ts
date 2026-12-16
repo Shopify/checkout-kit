@@ -29,7 +29,7 @@ export type TelemetryWalletsErrorCode =
   | "configuration_invalid"
   | "wallet_provider_unavailable"
   | "sdk_error"
-  // Telemetry only: the buyer consent fail-safe kept the wallets from a cart or Buy Now variant with a selling plan.
+  // Telemetry only: the buyer consent fail-safe kept the wallets from a cart or Buy now variant with a selling plan.
   | "consent_unavailable"
   // A public `unknown`, and any code the element doesn't document.
   | "unknown";

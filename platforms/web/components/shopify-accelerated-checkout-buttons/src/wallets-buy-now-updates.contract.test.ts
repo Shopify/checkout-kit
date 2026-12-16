@@ -145,7 +145,7 @@ afterEach(() => {
   setWalletAdapterFactoryForTesting();
 });
 
-describe("Buy Now updates through the real Checkout Kit layers", () => {
+describe("Buy now updates through the real Checkout Kit layers", () => {
   it.each([
     {
       name: "a new variant",

@@ -88,9 +88,16 @@ internal class CheckoutWebView private constructor(
     internal var isPresented = false
         private set
 
+    /** Set by the first [markPresented] and never cleared, so it outlasts the presentation. Main thread only. */
+    internal var hasBeenPresented = false
+        private set
+
     @Volatile
     internal var isPreloadRequest = false
         private set
+
+    /** Set by [destroy]. Android forbids calls on a destroyed WebView, so [loadCheckout]'s posted load checks it. */
+    private var isDestroyed = false
 
     private var checkoutRequest: CheckoutRequest? = null
     private var checkoutKey: PreloadKey? = null
@@ -149,6 +156,7 @@ internal class CheckoutWebView private constructor(
      * WebView can crash natively.
      */
     override fun destroy() {
+        isDestroyed = true
         // Evicting or expiring a preload that was never presented is not a buyer leaving.
         if (!isPreloadRequest) recordReadyDuration(TelemetryReadyDurationResult.NotReady)
         endPresentationEvents()
@@ -158,6 +166,7 @@ internal class CheckoutWebView private constructor(
 
     fun markPresented() {
         isPresented = true
+        hasBeenPresented = true
     }
 
     internal fun markDismissed() {
@@ -184,6 +193,12 @@ internal class CheckoutWebView private constructor(
         checkoutKey = PreloadKey.forUrl(url)
         checkoutOrigin = OriginAllowlist.originFromUrl(url)
         Handler(Looper.getMainLooper()).post {
+            // The cache can destroy this view before the load runs, such as when a second preload in
+            // the same main-thread task replaces it.
+            if (isDestroyed) {
+                log.d(LOG_TAG, "Skipping checkout load for a destroyed WebView.")
+                return@post
+            }
             hasHandledTerminalFailure = false
             val request = CheckoutRequest(
                 url = CheckoutUrlDecorator.decorate(url),
@@ -613,16 +628,22 @@ internal class CheckoutWebView private constructor(
             backgroundedPreloadReason: PreloadState.FailureReason,
             backgroundedPreloadMessage: String,
         ): Boolean {
-            val wasBackgroundedUnconsumedPreload =
-                preloadCache.contains(view) && view.isPreloadRequest && !view.isPresented
-            preloadCache.evict(
-                if (wasBackgroundedUnconsumedPreload) {
-                    PreloadState.Failed(backgroundedPreloadReason, backgroundedPreloadMessage)
-                } else {
-                    PreloadState.Idle(PreloadState.IdleReason.Invalidated)
-                },
-                view = view,
-            )
+            // The view's own state decides whether a buyer opened it, not the cache: the cache stops
+            // holding a preload past its time-to-live before the delayed expiry runs, for example
+            // while the device sleeps, and no buyer opened that preload either.
+            val wasBackgroundedUnconsumedPreload = view.isPreloadRequest && !view.isPresented
+            // `contains` discards a preload past its time-to-live as expired. Only a live entry
+            // reports this failure.
+            if (preloadCache.contains(view)) {
+                preloadCache.evict(
+                    if (wasBackgroundedUnconsumedPreload) {
+                        PreloadState.Failed(backgroundedPreloadReason, backgroundedPreloadMessage)
+                    } else {
+                        PreloadState.Idle(PreloadState.IdleReason.Invalidated)
+                    },
+                    view = view,
+                )
+            }
             return wasBackgroundedUnconsumedPreload
         }
 
@@ -690,7 +711,11 @@ internal class CheckoutWebView private constructor(
             val cachedView = if (ShopifyCheckout.configuration.preloading.enabled) {
                 preloadCache.take(PreloadKey.forUrl(url), context.findActivity())
             } else {
-                preloadCache.invalidate()
+                // A configure call on another thread can disable preloading before its posted
+                // eviction runs. Remove the preload now, so that no later checkout reuses it. Its
+                // handle learns this in a later message: its listener can call present(), which
+                // must find this presentation registered.
+                preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated), notifyLater = true)
                 null
             }
 
@@ -701,19 +726,31 @@ internal class CheckoutWebView private constructor(
             }
         }
 
+        /**
+         * Evicts the preload that is cached when this is called. A call from another thread marks that
+         * preload at once, so that no checkout takes it, and posts the eviction to the main thread. The
+         * eviction removes only the view it captured: a preload that the main thread stores before the
+         * post runs is newer than this call and stays cached.
+         */
         fun invalidate() {
+            val view = preloadCache.markInvalidated() ?: return
             runOnMainThread {
-                preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated))
+                preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated), view = view)
             }
         }
 
-        /** Clears the completed checkout and any replacement preload for its active presentation. */
-        internal fun evictForCompletion(view: CheckoutWebView, wasPresented: Boolean = view.isPresented) {
+        /**
+         * Clears the completed checkout and any replacement preload of a checkout that a buyer saw. The
+         * presentation can end and a replacement can replace the closed view before this runs, so it
+         * reads `hasBeenPresented` and not `isPresented`. The app can change its appearance before it
+         * preloads the replacement, so the decoration of the two URLs can differ.
+         */
+        internal fun evictForCompletion(view: CheckoutWebView) {
             runOnMainThread {
                 val cachedView = preloadCache.cachedView ?: return@runOnMainThread
                 val containsCompletedView = cachedView === view
-                val containsReplacement = wasPresented &&
-                    view.checkoutKey?.let { it == preloadCache.cachedKey } == true
+                val containsReplacement = view.hasBeenPresented &&
+                    view.checkoutKey?.isSameCheckout(preloadCache.cachedKey) == true
                 if (containsCompletedView || containsReplacement) {
                     preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated), view = cachedView)
                 }
