@@ -120,4 +120,71 @@ test.describe("closing checkout", () => {
     await expect(host.overlay).not.toBeVisible();
     await expect.poll(() => host.eventTypes()).toEqual(["close"]);
   });
+
+  for (const mode of ["open", "closed"] as const) {
+    test(`preserves focus on a Buy button inside a merchant's ${mode} focusable shadow host on close`, async ({
+      host,
+      page,
+    }) => {
+      await host.goto();
+      await host.configure({ src: checkoutSrc(), target: "popup" });
+      await page.evaluate((shadowMode) => {
+        const checkout = document.querySelector<HTMLElement & { open(): void }>("shopify-checkout");
+        const shadowHost = document.createElement("div");
+        shadowHost.id = "merchant-shadow-host";
+        shadowHost.tabIndex = 0;
+        const root = shadowHost.attachShadow({ mode: shadowMode });
+        const buy = document.createElement("button");
+        buy.id = "shadow-buy";
+        buy.textContent = "Buy";
+        buy.addEventListener("click", () => checkout?.open());
+        root.append(buy);
+        document.body.append(shadowHost);
+        Object.assign(window, { merchantShadowRoot: root });
+        buy.focus();
+      }, mode);
+
+      const popupPromise = page.waitForEvent("popup");
+      await page.keyboard.press("Enter");
+      await popupPromise;
+      await expect(host.overlay).toBeVisible();
+
+      await host.overlayCloseButton.click();
+      await expect(host.overlay).not.toBeVisible();
+
+      expect(
+        await page.evaluate(() => ({
+          hostActive: document.activeElement?.id,
+          innerActive: (window as unknown as { merchantShadowRoot: ShadowRoot }).merchantShadowRoot
+            .activeElement?.id,
+        })),
+      ).toEqual({ hostActive: "merchant-shadow-host", innerActive: "shadow-buy" });
+    });
+  }
+
+  test("keeps focus in a merchant input when a hidden-overlay popup closes", async ({
+    host,
+    page,
+  }) => {
+    await host.goto();
+    await host.configure({ src: checkoutSrc(), target: "popup" });
+    await page.evaluate(() => {
+      const checkout = document.querySelector<HTMLElement>("shopify-checkout");
+      if (checkout) checkout.style.display = "none";
+      const input = document.createElement("input");
+      input.id = "merchant-input";
+      document.body.append(input);
+    });
+
+    const popup = await host.openPopup();
+    await page.locator("#merchant-input").click();
+    await page.keyboard.type("hello");
+    await expect(page.locator("#merchant-input")).toBeFocused();
+
+    await host.close();
+    await expect.poll(() => popup.isClosed()).toBe(true);
+
+    await expect(page.locator("#merchant-input")).toBeFocused();
+    await expect(page.locator("#merchant-input")).toHaveValue("hello");
+  });
 });

@@ -57,6 +57,12 @@ internal class CheckoutBottomSheet(
     internal var onDismissFinalized: (() -> Unit)? = null
 
     /**
+     * Invoked when [start] cannot initialize checkout, before the failure listener runs. Lets the
+     * presenter stop tracking this sheet, so the failure listener can present another checkout.
+     */
+    internal var onStartFailed: (() -> Unit)? = null
+
+    /**
      * Inflates, configures, and shows the bottom sheet around shared checkout content.
      *
      * @return `true` when the sheet is showing; `false` when checkout could not be initialized.
@@ -98,6 +104,7 @@ internal class CheckoutBottomSheet(
         val initializationError = checkoutView.initializationError
         if (initializationError != null) {
             log.w(LOG_TAG, "WebView is not supported, failing checkout presentation.")
+            onStartFailed?.invoke()
             checkoutListener.onCheckoutFailed(CheckoutFailureEvent(initializationError))
             checkoutView.destroy()
             presentedCheckoutView = null

@@ -10,7 +10,7 @@ for you, as Shopify's Online Store does:
 
 ## When it shows
 
-- **Buy Now:** while `sellingPlanId` is set.
+- **Buy now:** while `sellingPlanId` is set.
 - **Cart:** while the cart has an item with a selling plan. Call `cartUpdated()` after changing the
   cart, as you already do for the wallet buttons, and the notice follows.
 

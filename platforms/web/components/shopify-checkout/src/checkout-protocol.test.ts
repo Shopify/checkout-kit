@@ -1203,31 +1203,79 @@ describe("<shopify-checkout>", () => {
       });
 
       it.each(["mailto:help@example.com?subject=Order", "tel:+15555550123"])(
-        "opens %s in a new window, not the host page",
+        "opens %s via a detached _blank anchor instead of window.open",
         async (url) => {
           const { checkout, mockCheckoutWindow } = openPopupCheckout({ "log-level": "warn" });
           const windowOpenSpy = vi.spyOn(window, "open").mockReturnValue(null);
+          windowOpenSpy.mockClear();
           const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+          const captureClickSpy = vi.fn();
+          const bubbleClickSpy = vi.fn();
+          window.addEventListener("click", captureClickSpy, true);
+          document.addEventListener("click", bubbleClickSpy);
 
-          simulateProtocolMessageEvent(
-            checkout,
-            "ec.window.open_request",
-            { url },
-            { id: "open-contact", source: mockCheckoutWindow },
-          );
-          await flushProtocolDispatch();
+          try {
+            let clickedAnchor: {
+              connected: boolean;
+              defaultPrevented: boolean;
+              href: string;
+              rel: string;
+              target: string;
+            } | null = null;
+            const anchorClickSpy = vi
+              .spyOn(HTMLAnchorElement.prototype, "click")
+              .mockImplementation(function (this: HTMLAnchorElement) {
+                let defaultPrevented = false;
+                this.addEventListener(
+                  "click",
+                  (event) => {
+                    defaultPrevented = event.defaultPrevented;
+                    event.preventDefault();
+                  },
+                  { once: true },
+                );
+                this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+                clickedAnchor = {
+                  connected: this.isConnected,
+                  defaultPrevented,
+                  href: this.href,
+                  rel: this.rel,
+                  target: this.target,
+                };
+              });
 
-          expect(windowOpenSpy).toHaveBeenLastCalledWith(url, "_blank", "noopener");
-          expect(windowOpenSpy).not.toHaveBeenCalledWith(url, "_self");
-          expect(consoleWarnSpy).not.toHaveBeenCalled();
-          expect(mockCheckoutWindow.postMessage).toHaveBeenCalledWith(
-            {
-              jsonrpc: "2.0",
-              id: "open-contact",
-              result: { ucp: { status: "success", version: EMBED_PROTOCOL_VERSION } },
-            },
-            new URL(checkout.src).origin,
-          );
+            simulateProtocolMessageEvent(
+              checkout,
+              "ec.window.open_request",
+              { url },
+              { id: "open-contact", source: mockCheckoutWindow },
+            );
+            await flushProtocolDispatch();
+
+            expect(windowOpenSpy).not.toHaveBeenCalled();
+            expect(anchorClickSpy).toHaveBeenCalledOnce();
+            expect(clickedAnchor).toEqual({
+              connected: false,
+              defaultPrevented: false,
+              href: url,
+              rel: "noopener noreferrer",
+              target: "_blank",
+            });
+            expect(captureClickSpy).not.toHaveBeenCalled();
+            expect(bubbleClickSpy).not.toHaveBeenCalled();
+            expect(consoleWarnSpy).not.toHaveBeenCalled();
+            expect(mockCheckoutWindow.postMessage).toHaveBeenCalledWith(
+              {
+                jsonrpc: "2.0",
+                id: "open-contact",
+                result: { ucp: { status: "success", version: EMBED_PROTOCOL_VERSION } },
+              },
+              new URL(checkout.src).origin,
+            );
+          } finally {
+            window.removeEventListener("click", captureClickSpy, true);
+            document.removeEventListener("click", bubbleClickSpy);
+          }
         },
       );
 
@@ -1236,6 +1284,7 @@ describe("<shopify-checkout>", () => {
         async (url) => {
           const { checkout, mockCheckoutWindow } = openPopupCheckout({ "log-level": "warn" });
           const windowOpenSpy = vi.spyOn(window, "open");
+          const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click");
           vi.spyOn(console, "warn").mockImplementation(() => {});
 
           simulateProtocolMessageEvent(
@@ -1247,6 +1296,7 @@ describe("<shopify-checkout>", () => {
           await flushProtocolDispatch();
 
           expect(windowOpenSpy.mock.calls.some(([opened]) => opened === url)).toBe(false);
+          expect(anchorClickSpy).not.toHaveBeenCalled();
           expect(mockCheckoutWindow.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({
               id: "open-scheme",

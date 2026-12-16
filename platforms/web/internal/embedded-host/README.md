@@ -22,12 +22,18 @@ doesn't close the window, as with ECP. Completions don't end the session either:
 count of checkouts, so another can still arrive after the others complete. A snapshot the component drops
 as invalid doesn't count: the checkout's next valid snapshot is still its `start`, and a dropped
 `ep.complete` doesn't complete it. The element completes the checkout, so Kit answers
-`ep.commit_request` as the contract says for that case, by echoing the checkout. An `ep.error` ends the
-session and closes the window, as UCP requires of a host, unless every one of its messages is
-recoverable; then it is logged and ignored. A start the page refuses ends the session the same way.
-`context.shopId` is the Shop GID from the checkout's Shop Pay handler (`config.shop_id`) when it has
-one, else the checkout's id, `sessionId` is the last segment of the page's URL, and `revision` counts
-the messages Kit has received.
+`ep.commit_request` as the contract says for that case, by echoing the checkout. It refuses an
+`ep.commit_request` with `-32602` for a checkout it saw complete. One id can name several shops'
+checkouts, so the refusal holds for each shop that a completed copy names, and for every shop when
+either copy names none. A copy names the shop of the first Shop Pay handler with a `config.shop_id`,
+which `shopOf()` in `src/shop.ts` reads: Kit reads `"02002"`, `"2002"` and `2002` as one shop. Shopify
+takes only a string of digits there, and refuses a number as `invalid_input`.
+An `ep.error` ends the session and closes the window, as UCP requires of a host, unless every one of
+its messages is recoverable; then it is logged and ignored. A start the page refuses ends the session
+the same way. `context.shopId` reads `config.shop_id` in another way: it is the Shop GID of the first
+Shop Pay handler whose `config.shop_id` is a string of digits with no leading zero, else the
+checkout's id. `sessionId` is the last segment of the page's URL, and `revision` counts the messages
+Kit has received.
 
 A page answers its `ep.start_request` once it is ready to be seen, after the `ep.update` for every checkout
 that is ready, so the first `start` event usually comes before the answer. With a login to finish first the

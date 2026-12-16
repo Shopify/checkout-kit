@@ -29,15 +29,28 @@ internal object CheckoutService {
     internal val log = LogWrapper()
 
     /**
-     * A presentation currently tracked as on screen, so repeat [present] calls can be refused.
+     * A presentation that is starting or on screen, so repeat [present] calls get its handle.
+     *
+     * It is tracked before its sheet starts: starting the sheet can notify a preload listener, which
+     * can call [present] again. A dismissal through the handle in that time runs once the sheet starts.
      */
-    private class LivePresentation(
-        private val sheet: CheckoutBottomSheet,
-        val handle: CheckoutHandle,
-    ) {
-        fun isShowing(): Boolean = sheet.isShowing
+    private class LivePresentation(private val sheet: CheckoutBottomSheet) {
+        private var starting = true
+        private var dismissRequested = false
+
+        val handle = CheckoutHandle {
+            if (starting) dismissRequested = true else sheet.dismiss()
+        }
+
+        fun isActive(): Boolean = starting || sheet.isShowing
 
         fun tracks(other: CheckoutBottomSheet): Boolean = sheet === other
+
+        /** Ends the start. When the sheet shows, runs a dismissal that the handle received during the start. */
+        fun finishStart(started: Boolean) {
+            starting = false
+            if (started && dismissRequested) sheet.dismiss()
+        }
     }
 
     private val livePresentations = mutableMapOf<ComponentActivity, LivePresentation>()
@@ -171,7 +184,7 @@ internal object CheckoutService {
             return null
         }
 
-        val alreadyPresented = livePresentations[context]?.takeIf { it.isShowing() }
+        val alreadyPresented = livePresentations[context]?.takeIf { it.isActive() }
         if (alreadyPresented != null) {
             log.w("ShopifyCheckout", "A checkout is already presented, ignoring this presentation.")
         }
@@ -185,9 +198,9 @@ internal object CheckoutService {
     }
 
     /**
-     * Builds, starts, and tracks a new bottom-sheet presentation.
+     * Builds, tracks, and starts a new bottom-sheet presentation.
      *
-     * Called only once the activity is usable and no checkout is already on screen for it.
+     * Called only once the activity is usable and no checkout is starting or on screen for it.
      */
     private fun <T : DefaultCheckoutListener> startPresentation(
         checkoutUrl: String,
@@ -212,22 +225,33 @@ internal object CheckoutService {
             }
         }
         context.lifecycle.addObserver(lifecycleObserver)
-
-        log.d("ShopifyCheckout", "Starting bottom sheet.")
-        val checkoutStarted = checkout.start()
-        if (!checkoutStarted) {
-            context.lifecycle.removeObserver(lifecycleObserver)
-            return null
-        }
-
-        val handle = CheckoutHandle { checkout.dismiss() }
-        livePresentations[context] = LivePresentation(sheet = checkout, handle = handle)
-        checkout.onDismissFinalized = {
+        val presentation = LivePresentation(sheet = checkout)
+        livePresentations[context] = presentation
+        val release = {
             context.lifecycle.removeObserver(lifecycleObserver)
             if (livePresentations[context]?.tracks(checkout) == true) {
                 livePresentations.remove(context)
             }
         }
-        return handle
+        checkout.onDismissFinalized = release
+        // The failure listener can present another checkout, which must not get this handle.
+        checkout.onStartFailed = {
+            presentation.finishStart(started = false)
+            release()
+        }
+
+        log.d("ShopifyCheckout", "Starting bottom sheet.")
+        var checkoutStarted = false
+        try {
+            checkoutStarted = checkout.start()
+        } finally {
+            // An app callback during the start can throw. A sheet that did not start must not block a later present().
+            presentation.finishStart(checkoutStarted)
+            if (!checkoutStarted) {
+                checkout.onDismissFinalized = null
+                release()
+            }
+        }
+        return if (checkoutStarted) presentation.handle else null
     }
 }

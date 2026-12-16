@@ -342,7 +342,7 @@ describe("accelerated checkout Portable Wallets composition contract", () => {
     expect(harness.transport).not.toHaveBeenCalled();
   });
 
-  it("omits an unset wallet count from the Buy Now bootstrap request", async () => {
+  it("omits an unset wallet count from the Buy now bootstrap request", async () => {
     const harness = installCompositionHarness();
     const element = createElement();
 
@@ -476,7 +476,7 @@ describe("accelerated checkout Portable Wallets composition contract", () => {
     expect(errorEvents.map((event) => event.detail)).toEqual([{ error: interactionError }]);
 
     const datasource = harness.leases[0]!;
-    if (!datasource.getCart) throw new Error("Expected a Buy Now datasource");
+    if (!datasource.getCart) throw new Error("Expected a Buy now datasource");
     const request = {
       inputs,
       wallet: "apple_pay",
@@ -517,7 +517,7 @@ describe("accelerated checkout Portable Wallets composition contract", () => {
     await vi.waitFor(() => expect(element.availability.state).toBe("ready"));
 
     const datasource = harness.leases[0]!;
-    if (!datasource.getCart) throw new Error("Expected a Buy Now datasource");
+    if (!datasource.getCart) throw new Error("Expected a Buy now datasource");
     const request = {
       inputs,
       wallet: "apple_pay",
@@ -562,7 +562,7 @@ describe("accelerated checkout Portable Wallets composition contract", () => {
 
     // PW's data source names its `BuyItNow` instrument `buy_it_now` for the merchant's getCart.
     const datasource = harness.leases[0]!;
-    if (!datasource.getCart) throw new Error("Expected a Buy Now datasource");
+    if (!datasource.getCart) throw new Error("Expected a Buy now datasource");
     const request = {
       inputs,
       wallet: "buy_it_now",
@@ -614,7 +614,7 @@ describe("accelerated checkout Portable Wallets composition contract", () => {
     // The link under the wallets: PW's `MoreOptions` instrument, which the data source names
     // `more_payment_options` for the merchant's getCart.
     const datasource = harness.leases[0]!;
-    if (!datasource.getCart) throw new Error("Expected a Buy Now datasource");
+    if (!datasource.getCart) throw new Error("Expected a Buy now datasource");
     const request = {
       inputs,
       wallet: "more_payment_options",

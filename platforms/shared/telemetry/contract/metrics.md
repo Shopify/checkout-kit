@@ -293,7 +293,7 @@ it found invalid ([below](#which-input-is-invalid)). It's recorded with
 configuration never starts setup, so no flow is known.
 
 Earlier development builds split it in two: `purchase_configuration_invalid`,
-with `input=purchase`, for the cart or Buy Now input, and `configuration_invalid`
+with `input=purchase`, for the cart or Buy now input, and `configuration_invalid`
 for the rest. Before that, an unknown `layout`, or store context that went
 missing after setup started, counted as `purchase_configuration_invalid`, and a
 bad wallet count or wallet preference was corrected silently and counted as no
@@ -350,7 +350,7 @@ it.
 
 ### `checkout_kit_wallets_get_cart_result`
 
-Monotonic delta counter for settled merchant `onCartRequest` calls in Buy Now flows.
+Monotonic delta counter for settled merchant `onCartRequest` calls in Buy now flows.
 The metric keeps its `get_cart` name from when the function was called `getCart`.
 Attempts whose `signal` aborted, because the buyer closed the wallet or the buttons stopped, are
 not recorded: their results are discarded rather than used by the wallet flow.

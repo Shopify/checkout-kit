@@ -456,6 +456,43 @@ class PreloadObservabilityTests: XCTestCase {
         XCTAssertFalse(cache.hasActiveExpiryTimer())
     }
 
+    /// A suspended app runs no timer, so the TTL can end before the expiry timer fires. No buyer
+    /// opened this preload, so the end of its web content process is not a checkout error.
+    func testWebContentProcessTerminationOfAnUnopenedPreloadPastItsTTLRecordsNoError() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let cache = CheckoutWebView.preloadCache
+        cache.now = { now }
+        defer { cache.now = Date.init }
+        let view = LoadedRequestObservableWebView()
+        XCTAssertTrue(cache.store(view, for: PreloadKey(url: url, entryPoint: nil)))
+        view.load(checkout: url, isPreload: true)
+
+        // Advance the cache clock without firing the scheduled expiry timer.
+        now.addTimeInterval(5 * 60)
+        XCTAssertFalse(cache.contains(view))
+        view.webViewWebContentProcessDidTerminate(view)
+
+        XCTAssertTrue(telemetryRecorder.errors.isEmpty)
+    }
+
+    func testWebContentProcessTerminationOfAPresentedPreloadRecordsAnError() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let cache = CheckoutWebView.preloadCache
+        cache.now = { now }
+        defer { cache.now = Date.init }
+        let view = LoadedRequestObservableWebView()
+        XCTAssertTrue(cache.store(view, for: PreloadKey(url: url, entryPoint: nil)))
+        view.load(checkout: url, isPreload: true)
+        XCTAssertTrue(CheckoutWebView.for(checkout: url) === view)
+        view.isPresented = true
+        defer { view.isPresented = false }
+
+        now.addTimeInterval(5 * 60)
+        view.webViewWebContentProcessDidTerminate(view)
+
+        XCTAssertEqual(telemetryRecorder.errors.map(\.category), [.renderProcess])
+    }
+
     func testWebContentUnavailableTransitionsToFailed() {
         let preload = ShopifyCheckout.preload(checkout: url)
 

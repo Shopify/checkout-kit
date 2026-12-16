@@ -314,7 +314,7 @@ describe("createPortableWalletsAdapter", () => {
     adapter.stop();
   });
 
-  it("leaves More payment options off PW's container when Buy Now hides it", async () => {
+  it("leaves More payment options off PW's container when Buy now hides it", async () => {
     const setup = servicesFor();
     const request = adapterRequest({ hideMorePaymentOptions: true });
     const adapter = createPortableWalletsAdapter(setup.services);

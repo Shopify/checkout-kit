@@ -36,7 +36,7 @@ export interface WalletAdapterBuyerConsentReport {
   readonly hasSellingPlan?: boolean;
 }
 
-/** How a merchant's Buy Now `onCartRequest` settled, for telemetry. */
+/** How a merchant's Buy now `onCartRequest` settled, for telemetry. */
 export interface WalletAdapterGetCartReport {
   outcome: TelemetryWalletsGetCartOutcome;
   wallet: string;
@@ -79,7 +79,7 @@ interface CommonWalletAdapterRequest {
    * Calls after settlement or from replaced or aborted setups are ignored.
    */
   reportSetupError?(report: WalletAdapterSetupErrorReport): void;
-  /** Optional, Buy Now only: call when the merchant's `onCartRequest` settles. Not for cancelled attempts. */
+  /** Optional, Buy now only: call when the merchant's `onCartRequest` settles. Not for cancelled attempts. */
   reportGetCart?(report: WalletAdapterGetCartReport): void;
   /**
    * Optional: call once the bootstrap is known and before any wallet can render, so Checkout Kit
@@ -100,7 +100,7 @@ export type WalletAdapterRequest =
       readonly mode: "buy_now";
       readonly inputs: BuyNowInputsSnapshot;
       readonly getCart: GetCart;
-      /** Whether to hide the "More payment options" link Buy Now shows by default. */
+      /** Whether to hide the "More payment options" link Buy now shows by default. */
       readonly hideMorePaymentOptions: boolean;
     });
 
@@ -111,9 +111,9 @@ export type WalletAdapterOutcome =
       status: "ready";
       wallets: ReadonlyArray<string>;
       failed?: ReadonlyArray<string>;
-      /** The bootstrap's consent notices. Without them, a cart or Buy Now variant with a selling plan shows no wallets. */
+      /** The bootstrap's consent notices. Without them, a cart or Buy now variant with a selling plan shows no wallets. */
       buyerConsent?: WalletBuyerConsent;
-      /** Cart mode: whether the cart has a selling plan. Buy Now reads its `sellingPlanId`. */
+      /** Cart mode: whether the cart has a selling plan. Buy now reads its `sellingPlanId`. */
       hasSellingPlan?: boolean;
     }
   | { status: "unavailable"; reason: "no_wallet"; error?: undefined }
@@ -133,7 +133,7 @@ export interface WalletAdapter {
    */
   setDisabled?(disabled: boolean): void;
   /**
-   * Optional, Buy Now only: applies another variant or selling plan to the ready buttons in
+   * Optional, Buy now only: applies another variant or selling plan to the ready buttons in
    * place, so the next `getCart` receives `inputs`. Returns `false` when it can't, such as
    * for another product's variant, and the controller then sets the buttons up again. Must
    * not throw.

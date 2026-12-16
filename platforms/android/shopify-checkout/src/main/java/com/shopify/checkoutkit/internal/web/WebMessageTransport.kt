@@ -10,6 +10,8 @@ import com.shopify.checkoutkit.checkout.ShopifyCheckout.Companion.log
 import com.shopify.checkoutkit.internal.concurrent.onMainThread
 import com.shopify.checkoutkit.internal.protocol.ECP_LOG_TAG
 import com.shopify.checkoutkit.internal.protocol.EmbeddedCheckoutProtocolBridge
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Carries messages between the checkout WebView and the checkout protocol bridge.
@@ -35,7 +37,10 @@ internal interface WebMessageTransport {
     /** Removes the listener registered under [jsObjectName]. */
     fun detach(webView: WebView, jsObjectName: String)
 
-    /** Sends [message] to the JavaScript object named [targetObjectName]. */
+    /**
+     * Sends [message] to the JavaScript object named [targetObjectName]. Can be called from any thread.
+     * A message that reaches the main thread after [detach] for [webView] is dropped.
+     */
     fun send(webView: WebView, targetObjectName: String, message: String)
 }
 
@@ -73,6 +78,12 @@ internal class WebMessageListenerAdapter(
  * framework, so availability is checked at runtime.
  */
 internal object WebMessageListenerTransport : WebMessageTransport {
+    /**
+     * WebViews whose listener was removed, which happens when the WebView is destroyed. Weak, so a
+     * destroyed WebView is not kept. Main thread only.
+     */
+    private val detachedWebViews: MutableSet<WebView> = Collections.newSetFromMap(WeakHashMap())
+
     override fun attach(
         webView: WebView,
         jsObjectName: String,
@@ -88,6 +99,7 @@ internal object WebMessageListenerTransport : WebMessageTransport {
                 allowedOriginRules,
                 WebMessageListenerAdapter(onMessage),
             )
+            detachedWebViews.remove(webView)
             true
         } catch (_: UnsupportedOperationException) {
             false
@@ -95,6 +107,7 @@ internal object WebMessageListenerTransport : WebMessageTransport {
     }
 
     override fun detach(webView: WebView, jsObjectName: String) {
+        detachedWebViews.add(webView)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
 
         try {
@@ -116,6 +129,12 @@ internal object WebMessageListenerTransport : WebMessageTransport {
             |}
         """.trimMargin()
         onMainThread {
+            // The WebView can be destroyed while the reply waits for the main thread, for example when
+            // `ec.ready` arrives for an expired preload. A destroyed WebView must not run script.
+            if (webView in detachedWebViews) {
+                log.d(ECP_LOG_TAG, "Dropping a response for a detached WebView.")
+                return@onMainThread
+            }
             webView.evaluateJavascript(script, null)
         }
     }

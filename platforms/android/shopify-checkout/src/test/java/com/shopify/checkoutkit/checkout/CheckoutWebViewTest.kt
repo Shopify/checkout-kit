@@ -635,6 +635,48 @@ class CheckoutWebViewTest {
     }
 
     @Test
+    fun `preload replaced before its posted load runs does not load the destroyed view`() {
+        CheckoutService.preload("https://checkout.shopify.com/cart/123", activity, webMessageTransport)
+        val replacedView = CheckoutWebView.cachedPreloadViewForTesting()!!
+
+        CheckoutService.preload("https://checkout.shopify.com/cart/456", activity, webMessageTransport)
+        ShadowLooper.shadowMainLooper().idle()
+
+        assertThat(shadowOf(replacedView).wasDestroyCalled()).isTrue()
+        assertThat(shadowOf(replacedView).lastLoadedUrl).isNull()
+        val replacementView = CheckoutWebView.cachedPreloadViewForTesting()!!
+        assertThat(shadowOf(replacementView).lastLoadedUrl).contains("/cart/456")
+    }
+
+    @Test
+    fun `preload cleared before its posted load runs does not load the destroyed view`() {
+        CheckoutService.preload("https://checkout.shopify.com/cart/123", activity, webMessageTransport)
+        val clearedView = CheckoutWebView.cachedPreloadViewForTesting()!!
+
+        ShopifyCheckout.clearPreload()
+        ShadowLooper.shadowMainLooper().idle()
+
+        assertThat(shadowOf(clearedView).wasDestroyCalled()).isTrue()
+        assertThat(shadowOf(clearedView).lastLoadedUrl).isNull()
+    }
+
+    @Test
+    fun `preload cleared by its listener on loading does not load the destroyed view`() {
+        var clearedView: CheckoutWebView? = null
+        CheckoutService.preload("https://checkout.shopify.com/cart/123", activity, webMessageTransport) { state ->
+            if (state == PreloadState.Loading) {
+                clearedView = CheckoutWebView.cachedPreloadViewForTesting()
+                ShopifyCheckout.clearPreload()
+            }
+        }
+        ShadowLooper.shadowMainLooper().idle()
+
+        val view = clearedView!!
+        assertThat(shadowOf(view).wasDestroyCalled()).isTrue()
+        assertThat(shadowOf(view).lastLoadedUrl).isNull()
+    }
+
+    @Test
     fun `preload reports navigation failure for non HTTPS URL`() {
         val preload = CheckoutWebView.preload(
             "http://checkout.shopify.com/cart/123",

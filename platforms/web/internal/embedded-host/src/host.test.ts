@@ -8,6 +8,14 @@ import { Host, type HostOptions } from "./host";
 type CommitResult = Awaited<ReturnType<NonNullable<HostOptions["commit"]>>>;
 
 const checkout = (id: string) => ({ id, status: "incomplete", line_items: [{ id: "line" }] });
+const naming = (id: string, shopId: unknown) => ({
+  ...checkout(id),
+  ucp: {
+    payment_handlers: {
+      "dev.shopify.shop_pay": [{ id: "shop_pay", config: { shop_id: shopId } }],
+    },
+  },
+});
 const call = (id: string, method: string, params: object = {}) => ({
   jsonrpc: "2.0",
   id,
@@ -15,6 +23,11 @@ const call = (id: string, method: string, params: object = {}) => ({
   params,
 });
 const note = (method: string, params: object) => ({ jsonrpc: "2.0", method, params });
+const invalid = (id: string) => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code: -32602, message: "Invalid params" },
+});
 const errorOf = (...severities: string[]) => ({
   ucp: { version: "2026-08-25", status: "error" },
   messages: severities.map((severity) => ({
@@ -229,16 +242,41 @@ describe("Embedded Protocol host", () => {
     expect(posted).toEqual([{ jsonrpc: "2.0", id: "c1", result: ok({ checkout: checkout("a") }) }]);
   });
 
+  it("refuses a completed checkout's commit for each shop it completed for, however its shop id is written, or when either names no shop, and takes another shop's with its id", () => {
+    const { posted, send } = setup();
+
+    send(note("ep.complete", { checkout: naming("a", "7") }));
+    send(note("ep.complete", { checkout: checkout("b") }));
+    send([
+      call("c1", "ep.commit_request", { checkout: naming("a", "7") }),
+      call("c2", "ep.commit_request", { checkout: checkout("a") }),
+      call("c3", "ep.commit_request", { checkout: naming("a", "8") }),
+      call("c4", "ep.commit_request", { checkout: naming("b", "8") }),
+    ]);
+    send(note("ep.complete", { checkout: naming("a", "08") }));
+    send([
+      call("c5", "ep.commit_request", { checkout: naming("a", "07") }),
+      call("c6", "ep.commit_request", { checkout: naming("a", 8) }),
+      call("c7", "ep.commit_request", { checkout: naming("a", "09") }),
+    ]);
+
+    expect(posted).toEqual([
+      [
+        invalid("c1"),
+        invalid("c2"),
+        { jsonrpc: "2.0", id: "c3", result: ok({ checkout: naming("a", "8") }) },
+        invalid("c4"),
+      ],
+      [
+        invalid("c5"),
+        invalid("c6"),
+        { jsonrpc: "2.0", id: "c7", result: ok({ checkout: naming("a", "09") }) },
+      ],
+    ]);
+  });
+
   it("names the shop by the Shop Pay handler's shop id, else by the checkout", () => {
     const { options, send } = setup();
-    const naming = (id: string, shopId: unknown) => ({
-      ...checkout(id),
-      ucp: {
-        payment_handlers: {
-          "dev.shopify.shop_pay": [{ id: "shop_pay", config: { shop_id: shopId } }],
-        },
-      },
-    });
 
     send(note("ep.update", { checkout: naming("a", "7") }));
     send(call("c1", "ep.commit_request", { checkout: naming("b", "8") }));
@@ -246,6 +284,23 @@ describe("Embedded Protocol host", () => {
     send(note("ep.update", { checkout: naming("d", "007") }));
     send(note("ep.update", { checkout: naming("a", "7") }));
     send(note("ep.update", { checkout: checkout("e") }));
+    send(note("ep.update", { checkout: naming("f", 9) }));
+    send(
+      note("ep.update", {
+        checkout: {
+          ...checkout("g"),
+          ucp: {
+            payment_handlers: {
+              "dev.shopify.shop_pay": [
+                { id: "first", config: { shop_id: "007" } },
+                { id: "second", config: { shop_id: "8" } },
+                { id: "third", config: { shop_id: "9" } },
+              ],
+            },
+          },
+        },
+      }),
+    );
 
     const shops = options.onNotifications.mock.calls.flatMap(([members]) =>
       members.map(
@@ -259,6 +314,8 @@ describe("Embedded Protocol host", () => {
       "d",
       "gid://shopify/Shop/7",
       "e",
+      "f",
+      "gid://shopify/Shop/8",
     ]);
   });
 

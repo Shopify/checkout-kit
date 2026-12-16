@@ -216,7 +216,7 @@ class CheckoutAppearanceRenderingTests: XCTestCase {
         let controller = CheckoutViewController(checkout: decoratedURL, configuration: configuration)
         let checkoutView = try XCTUnwrap(checkoutController(of: controller).checkoutView)
 
-        XCTAssertTrue(checkoutView === CheckoutWebView.preloadCache.view(for: PreloadKey(url: decoratedURL, entryPoint: nil)))
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(checkoutView))
         assertColor(checkoutView.backgroundColor, equals: .blue)
         assertColor(checkoutView.underPageBackgroundColor, equals: .blue)
     }

@@ -590,6 +590,8 @@ build_and_install() {
       fi
 
       xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+      # Lets the retry runner reinstall this pristine build instead of Maestro's copy of it.
+      export E2E_IOS_APP_BUNDLE="$APP_PATH"
       ;;
     kotlin-android)
       ANDROID_SERIAL="$DEVICE_ID" "$SAMPLE_DIR/gradlew" \
@@ -599,7 +601,10 @@ build_and_install() {
       cd "$ROOT_DIR"
       ENVFILE="$E2E_ENV_FILE" pnpm sample build:ios \
         --configuration Release --destination "id=$DEVICE_ID"
-      xcrun simctl install "$DEVICE_ID" "$ROOT_DIR/sample/ios/build/swiftpm/Build/Products/Release-iphonesimulator/CheckoutKitReactNativeDemo.app"
+      APP_PATH="$ROOT_DIR/sample/ios/build/swiftpm/Build/Products/Release-iphonesimulator/CheckoutKitReactNativeDemo.app"
+      xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+      # Lets the retry runner reinstall this pristine build instead of Maestro's copy of it.
+      export E2E_IOS_APP_BUNDLE="$APP_PATH"
       ;;
     react-native-android)
       cd "$ROOT_DIR"

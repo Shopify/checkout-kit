@@ -61,6 +61,15 @@ function screenBox(page: Page): Promise<Box> {
   });
 }
 
+/** Where the part of the page the buyer sees is on the page. */
+function screenOnPage(page: Page): Promise<{ left: number; top: number }> {
+  return page.evaluate(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) throw new Error("The browser reports no visual viewport.");
+    return { left: viewport.pageLeft, top: viewport.pageTop };
+  });
+}
+
 async function boxOf(locator: Locator): Promise<Box> {
   return locator.evaluate((element) => {
     const { left, top, right, bottom } = element.getBoundingClientRect();
@@ -173,6 +182,12 @@ for (const width of [390, 432]) {
         slotZoom: 1.25,
         withoutCurrentCSSZoom: true,
       },
+      {
+        name: "a page wider than the screen that slots the element into a closed shadow root that CSS zoom scales to 125%, in a browser without currentCSSZoom",
+        width: 1572,
+        slotZoom: 1.25,
+        withoutCurrentCSSZoom: true,
+      },
     ]) {
       test(`covers the screen with Open checkout and Close on it, on ${phonePage.name}`, async ({
         host,
@@ -190,6 +205,7 @@ for (const width of [390, 432]) {
         const cdp = await browserPage.context().newCDPSession(browserPage);
         await scrollToBuy(cdp, browserPage, host.buyButton);
         const screen = await screenBox(browserPage);
+        const onPage = await screenOnPage(browserPage);
 
         await touch(cdp, browserPage, host.buyButton);
 
@@ -197,6 +213,7 @@ for (const width of [390, 432]) {
         expect(await host.eventTypes()).toEqual(["blocked"]);
         // Opening it didn't move the page under the buyer.
         expect(await screenBox(browserPage)).toEqual(screen);
+        expect(await screenOnPage(browserPage)).toEqual(onPage);
         await expectToCoverScreen(browserPage, host.overlayScrim);
         expect(within(await boxOf(host.overlayRetryButton), screen)).toBe(true);
         expect(within(await boxOf(host.overlayCloseButton), screen)).toBe(true);

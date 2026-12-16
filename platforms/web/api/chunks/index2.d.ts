@@ -94,8 +94,8 @@ declare global {
  * @slot overlay - Replaces the overlay contents shown while checkout is open.
  * @slot overlay-blocked - Replaces the overlay contents shown when the window was blocked.
  * @csspart overlay - The overlay scrim shown over the page while checkout is open.
- * @cssprop --shopify-checkout-dialog-width - Popup width in pixels. Defaults to 600.
- * @cssprop --shopify-checkout-dialog-height - Popup height in pixels. Defaults to 600.
+ * @cssprop --shopify-checkout-dialog-width - Popup width in pixels, within the screen. Defaults to 480.
+ * @cssprop --shopify-checkout-dialog-height - Popup height in pixels, within 90% of the screen. Defaults to 820.
  */
 declare class ShopifyUniversalCheckout extends HTMLElementBase implements CheckoutMethods {
   #private;

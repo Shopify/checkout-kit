@@ -28,7 +28,28 @@ enum CheckoutURLDecorator {
         return components.url ?? decorated
     }
 
+    /// Returns `url` without the query items that `decorate` adds. Their values depend on the
+    /// configuration at the time of decoration, so two decorations of one checkout URL can differ.
+    static func undecorated(_ url: URL) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return url
+        }
+
+        let queryItems = (components.queryItems ?? []).filter { !decorationQueryItemNames.contains($0.name) }
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        return components.url ?? url
+    }
+
     private static let brandingQueryItemName = "ck_branding"
+
+    /// `ck_branding`, and the items that `EmbeddedCheckoutProtocol.url(for:options:)` replaces.
+    private static let decorationQueryItemNames: Set<String> = [
+        brandingQueryItemName,
+        "ec_version",
+        "ec_delegate",
+        "ec_auth",
+        "ec_color_scheme"
+    ]
 }
 
 extension CheckoutAppearance {

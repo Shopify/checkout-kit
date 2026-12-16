@@ -23,6 +23,7 @@ import {
   updateCheckoutTargetClass,
   validateCheckoutMessageOrigin,
   type CheckoutPresentation,
+  type ScreenFittedPopupDefaults,
 } from "@shopify/checkout-kit-core/checkout/presentation";
 import { coerceLogLevel, Logger } from "@shopify/checkout-kit-core/checkout/logger";
 import {
@@ -58,6 +59,10 @@ declare global {
   }
 }
 
+// Universal checkout lays out as a single column, so its popup takes that column's width and is
+// tall enough for a vaulted single-store checkout to fit without scrolling.
+const POPUP_DEFAULTS: ScreenFittedPopupDefaults = { width: 480, height: 820 };
+
 // Properties a page set before the element was defined. `src` goes last, after the inputs
 // that shape how it opens.
 const UPGRADED_PROPERTIES: ReadonlyArray<keyof ShopifyUniversalCheckout & string> = [
@@ -91,8 +96,8 @@ const UPGRADED_PROPERTIES: ReadonlyArray<keyof ShopifyUniversalCheckout & string
  * @slot overlay - Replaces the overlay contents shown while checkout is open.
  * @slot overlay-blocked - Replaces the overlay contents shown when the window was blocked.
  * @csspart overlay - The overlay scrim shown over the page while checkout is open.
- * @cssprop --shopify-checkout-dialog-width - Popup width in pixels. Defaults to 600.
- * @cssprop --shopify-checkout-dialog-height - Popup height in pixels. Defaults to 600.
+ * @cssprop --shopify-checkout-dialog-width - Popup width in pixels, within the screen. Defaults to 480.
+ * @cssprop --shopify-checkout-dialog-height - Popup height in pixels, within 90% of the screen. Defaults to 820.
  */
 export class ShopifyUniversalCheckout extends HTMLElementBase implements CheckoutMethods {
   static observedAttributes = ["src", "target", "telemetry"] as const;
@@ -247,6 +252,7 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
           element: this,
           src,
           target: this.target,
+          screenFittedPopup: POPUP_DEFAULTS,
           onRetry: () => this.open(),
           onUnsafeTarget: (unsafeTarget) => {
             this.#logger.warn(

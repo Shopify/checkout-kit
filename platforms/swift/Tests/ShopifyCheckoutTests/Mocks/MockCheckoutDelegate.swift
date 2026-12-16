@@ -17,6 +17,7 @@ final class MockCheckoutDelegate: CheckoutDelegate {
     private(set) var completeEvents: [CheckoutCompleteEvent] = []
     private(set) var clickedLinks: [CheckoutLink] = []
     var linkAction: CheckoutLinkAction = .default
+    var onComplete: (() -> Void)?
     private(set) var didDismissCount = 0
     private(set) var failureEvents: [CheckoutFailureEvent] = []
 
@@ -30,6 +31,7 @@ final class MockCheckoutDelegate: CheckoutDelegate {
 
     func checkoutDidComplete(_ event: CheckoutCompleteEvent) {
         completeEvents.append(event)
+        onComplete?()
     }
 
     func checkoutAction(for link: CheckoutLink) -> CheckoutLinkAction {

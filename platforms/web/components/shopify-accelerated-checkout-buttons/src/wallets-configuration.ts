@@ -21,7 +21,7 @@ export interface WalletCredentials {
 
 interface CommonResolvedWalletConfiguration {
   readonly credentials: Readonly<WalletCredentials>;
-  /** `undefined` shows every wallet; `0` shows none. Buy Now resolves unset to 1. */
+  /** `undefined` shows every wallet; `0` shows none. Buy now resolves unset to 1. */
   readonly walletCount: number | undefined;
   readonly layout: AcceleratedCheckoutLayout;
   /** Applied to the running buttons in place, so it is not part of `sameWalletConfiguration`. */
@@ -40,7 +40,7 @@ export type ResolvedWalletConfiguration =
       readonly mode: "buy_now";
       readonly inputs: BuyNowInputsSnapshot;
       readonly getCart: GetCart;
-      /** Whether to hide the "More payment options" link Buy Now shows by default. */
+      /** Whether to hide the "More payment options" link Buy now shows by default. */
       readonly hideMorePaymentOptions: boolean;
     });
 
@@ -50,7 +50,7 @@ export type WalletConfigurationErrorCode = Extract<
 >;
 
 /**
- * The group of input that made a configuration invalid. `cart` is the cart or Buy Now input,
+ * The group of input that made a configuration invalid. `cart` is the cart or Buy now input,
  * `context` the store context, `credentials` the access tokens, and `presentation` the wallet
  * count, layout, `disabled` and `hideMorePaymentOptions`. When several groups are invalid, the
  * first in this order is named.
@@ -108,7 +108,7 @@ export const DEFAULT_WALLET_LAYOUT: AcceleratedCheckoutLayout = "horizontal";
 
 // Each parser treats `undefined` and an empty string as unset.
 
-/** Store context and the cart or Buy Now identifiers. Unset reads `undefined`. */
+/** Store context and the cart or Buy now identifiers. Unset reads `undefined`. */
 export function parseIdentifier(value: unknown): string | undefined | Invalid {
   if (isUnset(value)) return undefined;
   return typeof value === "string" && value.trim() === value ? value : INVALID_INPUT;
@@ -148,7 +148,7 @@ export function parseWalletLayout(value: unknown): AcceleratedCheckoutLayout | I
 /** Cart mode's input: the existing cart. */
 type CartModeInput = { readonly mode: "cart"; readonly cartId: CartIdentifier };
 
-/** Buy Now's input: the selected variant and selling plan, and what creates the cart. */
+/** Buy now's input: the selected variant and selling plan, and what creates the cart. */
 type BuyNowModeInput = {
   readonly mode: "buy_now";
   readonly variantId: string;
@@ -157,7 +157,7 @@ type BuyNowModeInput = {
 };
 
 /**
- * Cart and Buy Now problems are reported before setup problems, because fixing them can change
+ * Cart and Buy now problems are reported before setup problems, because fixing them can change
  * which mode, and therefore which setup, the merchant intended. Setup problems follow in the
  * order of `WalletConfigurationInputGroup`.
  */
@@ -297,7 +297,7 @@ function readModeInput(
     return INVALID_INPUT;
   }
   if (cartId !== undefined) {
-    // Cart and Buy Now inputs are mutually exclusive.
+    // Cart and Buy now inputs are mutually exclusive.
     const buyNow = variantId !== undefined || sellingPlanId !== undefined || getCart !== undefined;
     if (!buyNow) return { mode: "cart", cartId };
     problems.push("cart-id can't be combined with variant-id, selling-plan-id or onCartRequest");
@@ -306,8 +306,8 @@ function readModeInput(
   if (variantId === undefined || getCart === undefined) {
     problems.push(
       variantId === undefined && getCart === undefined
-        ? "set cart-id for a cart, or variant-id and onCartRequest for Buy Now"
-        : `${variantId === undefined ? "variant-id" : "onCartRequest"} is missing for Buy Now`,
+        ? "set cart-id for a cart, or variant-id and onCartRequest for Buy now"
+        : `${variantId === undefined ? "variant-id" : "onCartRequest"} is missing for Buy now`,
     );
     return INVALID_INPUT;
   }
@@ -382,7 +382,7 @@ export function sameWalletConfiguration(
 }
 
 /**
- * Whether two Buy Now configurations differ at most in their variant or selling plan, which the
+ * Whether two Buy now configurations differ at most in their variant or selling plan, which the
  * running buttons can take in place when the variant belongs to the same product.
  */
 export function onlyBuyNowVariantOrPlanChanged(
@@ -392,7 +392,7 @@ export function onlyBuyNowVariantOrPlanChanged(
   return left.mode === "buy_now" && sameWalletSetup(left, right);
 }
 
-// Everything but the Buy Now variant and selling plan.
+// Everything but the Buy now variant and selling plan.
 function sameWalletSetup(
   left: ResolvedWalletConfiguration,
   right: ResolvedWalletConfiguration,

@@ -25,8 +25,6 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "happy-dom": "^21.0.4",
-    "oxfmt": "^0.47.0",
-    "oxlint": "^1.62.0",
     "rolldown-plugin-dts": "^0.28.6",
     "typescript": "5.9.3",
     "vite": "^8.3.4",

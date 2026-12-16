@@ -40,7 +40,7 @@ export interface WalletLabSettings {
   scenario: WalletLabScenario;
   delayMs: number;
   activation?: WalletLabActivation;
-  /** Cart mode: whether the fixture cart has a selling plan. Buy Now uses `sellingPlanId`. */
+  /** Cart mode: whether the fixture cart has a selling plan. Buy now uses `sellingPlanId`. */
   cartHasSellingPlan?: boolean;
 }
 
@@ -108,7 +108,7 @@ const MOCK_WALLETS = [
 ] as const;
 
 /**
- * The fixture product each lab variant belongs to. Like Portable Wallets' Buy Now bootstrap,
+ * The fixture product each lab variant belongs to. Like Portable Wallets' Buy now bootstrap,
  * the fixture's setup covers every variant of the started variant's product.
  */
 const FIXTURE_VARIANT_PRODUCTS: Readonly<Record<string, string>> = {
@@ -118,7 +118,7 @@ const FIXTURE_VARIANT_PRODUCTS: Readonly<Record<string, string>> = {
   "gid://shopify/ProductVariant/99": "passport-cover",
 };
 
-// The lab events' Buy Now detail, shared by updateBuyNow and getCart:resolved.
+// The lab events' Buy now detail, shared by updateBuyNow and getCart:resolved.
 function buyNowDetail(inputs: BuyNowInputsSnapshot): Record<string, string> {
   return {
     variantId: inputs.variantId,
@@ -129,7 +129,7 @@ function buyNowDetail(inputs: BuyNowInputsSnapshot): Record<string, string> {
 /** Local lab only: simulates the private adapter contract. */
 export class WalletLabAdapter implements WalletAdapter {
   #request: WalletAdapterRequest | undefined;
-  // Buy Now only: the inputs the next activation's getCart receives.
+  // Buy now only: the inputs the next activation's getCart receives.
   #inputs: BuyNowInputsSnapshot | undefined;
   /** The latest `disabled` from the element, which an activation restores when it ends. */
   #disabled = false;
@@ -349,7 +349,7 @@ export class WalletLabAdapter implements WalletAdapter {
     container.className = "fixture-wallets";
     container.append(grid);
 
-    // As PW's product page does, Buy Now offers the link unless the merchant hid it.
+    // As PW's product page does, Buy now offers the link unless the merchant hid it.
     const morePaymentOptions =
       request.mode === "buy_now" && request.hideMorePaymentOptions !== true
         ? [this.#morePaymentOptionsLink(status)]

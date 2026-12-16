@@ -6,11 +6,15 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import com.shopify.checkoutkit.internal.preload.PreloadCache
+import com.shopify.checkoutkit.internal.protocol.CheckoutProtocol
 import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetry
 import com.shopify.checkoutkit.internal.web.CheckoutWebView
 import com.shopify.checkoutkit.internal.web.CheckoutWebViewListener
+import com.shopify.checkoutkit.internal.web.WebMessageListenerTransport
+import com.shopify.checkoutkit.internal.web.WebMessageTransport
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
@@ -26,6 +30,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.lang.ref.WeakReference
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Suppress("LargeClass")
@@ -345,6 +350,52 @@ class PreloadObservabilityTest {
         ShadowLooper.shadowMainLooper().idle()
 
         assertThat(preload.state).isEqualTo(PreloadState.Ready)
+    }
+
+    @Test
+    fun `ec ready after the lifetime ends reports expired instead of ready`() {
+        var now = 1_000L
+        CheckoutWebView.cacheClock = object : PreloadCache.Clock() {
+            override fun elapsedRealtime(): Long = now
+        }
+        val transport = ProtocolThreadTransport()
+        val states = mutableListOf<PreloadState>()
+        val preload = CheckoutService.preload(url, activity, transport) { states.add(it) }!!
+        ShadowLooper.shadowMainLooper().idle()
+        val view = CheckoutWebView.cachedPreloadViewForTesting()!!
+
+        // The device slept: the clock passed the lifetime, but the delayed expiry did not run.
+        now += 5 * 60 * 1000L
+        transport.receiveReadyOnProtocolThread(view)
+
+        assertThat(states).doesNotContain(PreloadState.Ready)
+        assertThat(preload.state).isEqualTo(PreloadState.Idle(PreloadState.IdleReason.Expired))
+        assertThat(CheckoutWebView.hasCacheEntryForTesting()).isFalse()
+        assertThat(shadowOf(view).wasDestroyCalled()).isTrue()
+        // The reply that the bridge owed is dropped: a destroyed WebView runs no script.
+        assertThat(shadowOf(view).lastEvaluatedJavascript).isNull()
+    }
+
+    @Test
+    fun `ec ready for a presented preload past its lifetime reports ready`() {
+        var now = 1_000L
+        CheckoutWebView.cacheClock = object : PreloadCache.Clock() {
+            override fun elapsedRealtime(): Long = now
+        }
+        val transport = ProtocolThreadTransport()
+        val states = mutableListOf<PreloadState>()
+        CheckoutService.preload(url, activity, transport) { states.add(it) }
+        ShadowLooper.shadowMainLooper().idle()
+        val view = CheckoutWebView.checkoutViewFor(url, activity, transport)
+        view.markPresented()
+
+        // The lifetime is paused while checkout is presented.
+        now += 5 * 60 * 1000L
+        transport.receiveReadyOnProtocolThread(view)
+
+        assertThat(states).containsExactly(PreloadState.Loading, PreloadState.Ready)
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isSameAs(view)
+        assertThat(shadowOf(view).lastEvaluatedJavascript).contains(EC_READY_ID)
     }
 
     @Test
@@ -854,5 +905,49 @@ class PreloadObservabilityTest {
             System.runFinalization()
             Thread.yield()
         }
+    }
+
+    /**
+     * Delivers `ec.ready` to the production protocol thread, then `ec.messages.change` as a marker.
+     * Robolectric has no WebMessageListener, so the fake registers the listener, and the production
+     * transport removes it and sends the replies. The protocol thread handles messages in order, so
+     * the reply to `ec.ready` reaches the main thread before the marker's handler. Only main-thread
+     * work that is due runs: the main looper's clock does not move, so a delayed preload expiry does
+     * not run.
+     */
+    private class ProtocolThreadTransport(
+        private val transport: FakeWebMessageTransport = FakeWebMessageTransport(),
+    ) : WebMessageTransport by transport {
+        override fun detach(webView: WebView, jsObjectName: String) {
+            transport.detach(webView, jsObjectName)
+            WebMessageListenerTransport.detach(webView, jsObjectName)
+        }
+
+        override fun send(webView: WebView, targetObjectName: String, message: String) {
+            WebMessageListenerTransport.send(webView, targetObjectName, message)
+        }
+
+        fun receiveReadyOnProtocolThread(view: CheckoutWebView) {
+            var markerHandled = false
+            view.setClient(CheckoutProtocol.Client().on(CheckoutProtocol.messagesChange) { markerHandled = true })
+            transport.dispatchMessage(EC_READY_MESSAGE)
+            transport.dispatchMessage(MARKER_MESSAGE)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(PROTOCOL_THREAD_TIMEOUT_SECONDS)
+            while (!markerHandled && System.nanoTime() < deadline) {
+                ShadowLooper.shadowMainLooper().idle()
+                Thread.sleep(PROTOCOL_THREAD_POLL_MILLIS)
+            }
+            assertThat(markerHandled).describedAs("protocol thread marker").isTrue()
+        }
+    }
+
+    private companion object {
+        const val EC_READY_ID = "ready-1"
+        const val EC_READY_MESSAGE = """{"jsonrpc":"2.0","method":"ec.ready","id":"$EC_READY_ID","params":{"delegate":[]}}"""
+        const val MARKER_MESSAGE = """{"jsonrpc":"2.0","method":"ec.messages.change","params":{"checkout":""" +
+            """{"id":"chk1","currency":"USD","status":"incomplete","line_items":[],"totals":[],"links":[],""" +
+            """"ucp":{"payment_handlers":{},"version":"1.0"}}}}"""
+        const val PROTOCOL_THREAD_TIMEOUT_SECONDS = 5L
+        const val PROTOCOL_THREAD_POLL_MILLIS = 10L
     }
 }

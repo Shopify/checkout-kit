@@ -188,8 +188,8 @@ test.describe("Telemetry", () => {
       await expect.poll(() => walletsLab.error()).toMatchObject({ code: "sdk_error" });
     });
 
-    await test.step("Invalid input: attributes, then the cart or Buy Now input", async () => {
-      // An invalid cart or Buy Now input wins over other invalid input, so set the attributes first.
+    await test.step("Invalid input: attributes, then the cart or Buy now input", async () => {
+      // An invalid cart or Buy now input wins over other invalid input, so set the attributes first.
       await walletsLab.setInvalidAttributes.click();
       await expect.poll(() => walletsLab.error()).toMatchObject({ code: "configuration_invalid" });
       await walletsLab.sendInvalidConfiguration.click();

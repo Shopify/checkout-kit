@@ -31,8 +31,13 @@ interface ComponentSource {
 const UNSTABLE_CHANNEL =
   typeof CHECKOUT_KIT_CDN_CHANNEL === "string" && CHECKOUT_KIT_CDN_CHANNEL === "unstable";
 
-const stableComponents = ["shopify-checkout", "shopify-universal-checkout", "shop-pay"] as const;
-const unstableOnlyComponents = ["shopify-accelerated-checkout-buttons"] as const;
+const stableComponents = [
+  "shopify-checkout",
+  "shopify-universal-checkout",
+  "shop-pay",
+  "shopify-accelerated-checkout-buttons",
+] as const;
+const unstableOnlyComponents = [] as const;
 
 export const supportedComponents: readonly CheckoutKitComponent[] = UNSTABLE_CHANNEL
   ? [...stableComponents, ...unstableOnlyComponents]
@@ -65,17 +70,13 @@ const componentSources: Partial<Record<CheckoutKitComponent, ComponentSource>> =
     load: () => import("@shopify/checkout-kit-shop-pay/register"),
     url: typeof CHECKOUT_KIT_SHOP_PAY_CHUNK === "string" ? CHECKOUT_KIT_SHOP_PAY_CHUNK : undefined,
   },
-  ...(UNSTABLE_CHANNEL
-    ? {
-        "shopify-accelerated-checkout-buttons": {
-          load: () => import("@shopify/checkout-kit-accelerated-checkout-buttons/register"),
-          url:
-            typeof CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK === "string"
-              ? CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK
-              : undefined,
-        },
-      }
-    : {}),
+  "shopify-accelerated-checkout-buttons": {
+    load: () => import("@shopify/checkout-kit-accelerated-checkout-buttons/register"),
+    url:
+      typeof CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK === "string"
+        ? CHECKOUT_KIT_SHOPIFY_ACCELERATED_CHECKOUT_BUTTONS_CHUNK
+        : undefined,
+  },
 };
 
 const MAX_ATTEMPTS = 3;

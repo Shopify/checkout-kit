@@ -367,8 +367,13 @@ public class ShopifyCheckout @MainThread internal constructor(
          * @param checkoutUrl The URL of the checkout to be presented, obtained via the Storefront API.
          * @param context The activity the checkout is being presented from.
          * @param configure a Kotlin-first builder for checkout events and browser/system hooks
-         * @return A [CheckoutHandle] if the sheet was successfully created and displayed, the existing
-         * handle if checkout is already presented, or `null` if the activity is unavailable or presentation cannot start.
+         * @return A [CheckoutHandle] if the sheet was successfully created and displayed, or `null` if the activity is
+         * unavailable or presentation cannot start. If a checkout is already starting or presented in [context], no new
+         * sheet opens and this call returns the handle of that checkout, also before its sheet is visible. For example, a
+         * preload listener that calls `present` on `Idle` while a checkout starts gets the handle of the starting checkout.
+         * Only the callbacks of that checkout get its events: the callbacks that [configure] builds in this call are not
+         * used. [CheckoutHandle.dismiss] on the returned handle closes that checkout once its sheet shows, and does
+         * nothing if the checkout fails to start.
          */
         @JvmStatic
         @JvmSynthetic
@@ -388,8 +393,13 @@ public class ShopifyCheckout @MainThread internal constructor(
          * @param context The activity the checkout is being presented from.
          * @param checkoutListener provides callbacks to allow clients to listen for and respond to checkout lifecycle events
          * (start, updates, completion, failure, dismissal, links, permission prompts, file chooser).
-         * @return A [CheckoutHandle] if the sheet was successfully created and displayed, the existing
-         * handle if checkout is already presented, or `null` if the activity is unavailable or presentation cannot start.
+         * @return A [CheckoutHandle] if the sheet was successfully created and displayed, or `null` if the activity is
+         * unavailable or presentation cannot start. If a checkout is already starting or presented in [context], no new
+         * sheet opens and this call returns the handle of that checkout, also before its sheet is visible. For example, a
+         * preload listener that calls `present` on `Idle` while a checkout starts gets the handle of the starting checkout.
+         * Only the listener of that checkout gets its events: [checkoutListener] in this call gets none.
+         * [CheckoutHandle.dismiss] on the returned handle closes that checkout once its sheet shows, and does nothing if
+         * the checkout fails to start.
          */
         @JvmStatic
         @MainThread

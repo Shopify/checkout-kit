@@ -15,7 +15,7 @@ export function installInlinePreview(
   const style = document.createElement("style");
   style.textContent = `
     [data-experimental-inline-host] { overflow-y: auto; }
-    [data-experimental-inline-host] > shopify-checkout { flex: none; margin: 0 16px 16px; }
+    [data-experimental-inline-host] > shopify-checkout { flex: none; margin: 0 auto 16px; }
     [data-experimental-inline-host] > .workspace {
       flex: none;
       height: auto;

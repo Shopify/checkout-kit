@@ -18,6 +18,10 @@ internal const val PRELOAD_CACHE_HIT_LOG_MESSAGE = "Returning cached preloaded W
 internal const val PRELOAD_STATE_HELD_LOG_MESSAGE = "Holding preload state until checkout is dismissed."
 
 internal data class PreloadKey(val url: String) {
+    /** Whether [other] keys the same checkout URL, whatever configuration decorated either URL. */
+    fun isSameCheckout(other: PreloadKey?): Boolean =
+        other != null && CheckoutUrlDecorator.undecorated(url) == CheckoutUrlDecorator.undecorated(other.url)
+
     companion object {
         fun forUrl(url: String): PreloadKey {
             return PreloadKey(CheckoutUrlDecorator.decorate(url))
@@ -46,11 +50,26 @@ internal class PreloadCache(
         }
 
         fun isFresh(now: Long): Boolean = now - createdAt < ttl
+
+        /**
+         * Set by a call on another thread that invalidates this preload. Its eviction waits in the main
+         * queue. Until then, [take] refuses the preload, and it reports no `Ready` while not presented.
+         */
+        @Volatile
+        var invalidated: Boolean = false
     }
 
     var clock: Clock = Clock()
+
+    /** Written on the main thread. Other threads read it to mark the preload that they invalidate. */
+    @Volatile
     private var entry: Entry? = null
     private var observer: CheckoutPreload? = null
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    /** A terminal state posted to a removed preload's handle. A newer handle cancels it. */
+    private var pendingNotice: Runnable? = null
 
     var state: PreloadState = PreloadState.Idle()
         private set
@@ -77,11 +96,21 @@ internal class PreloadCache(
     fun setObserver(observer: CheckoutPreload) {
         // A held state describes the previous handle's checkout, not this one.
         heldState = null
+        // A replaced handle stops receiving updates, so a notice posted to it must not run.
+        pendingNotice?.let { mainHandler.removeCallbacks(it) }
+        pendingNotice = null
         this.observer = observer
     }
 
+    /**
+     * Reports [state] for [view] while it is the cached preload. A view that outlived its
+     * time-to-live is discarded as expired instead, because the next checkout cannot use it.
+     * A preload that another thread invalidated does not report [PreloadState.Ready] unless it is
+     * presented: no checkout can take it, and its posted eviction reports the idle state next.
+     */
     fun transition(view: CheckoutWebView, state: PreloadState) {
-        if (entry?.view !== view) return
+        if (!contains(view)) return
+        if (state == PreloadState.Ready && entry?.invalidated == true && !view.isPresented) return
         transition(state)
     }
 
@@ -97,7 +126,8 @@ internal class PreloadCache(
         return entry?.view === view
     }
 
-    private fun transition(state: PreloadState) {
+    /** With [notifyLater], the observer receives terminal [state] in a later main-thread message. */
+    private fun transition(state: PreloadState, notifyLater: Boolean = false) {
         if (this.state == state) {
             // Do not emit duplicate terminal states. A CheckoutPreload registered while the
             // cache is terminal seeds this state and replays it when its listener is attached.
@@ -107,6 +137,18 @@ internal class PreloadCache(
 
         this.state = state
         val notifiedObserver = observer
+        if (notifyLater && state.isTerminal) {
+            observer = null
+            notifiedObserver?.let { handle ->
+                val notice = Runnable {
+                    pendingNotice = null
+                    handle.receive(state)
+                }
+                pendingNotice = notice
+                mainHandler.post(notice)
+            }
+            return
+        }
         notifiedObserver?.receive(state)
         if (state.isTerminal && observer === notifiedObserver) {
             observer = null
@@ -140,6 +182,11 @@ internal class PreloadCache(
      * WebView instead, and the preload is discarded as invalidated.
      */
     fun take(key: PreloadKey, presenter: Activity?): CheckoutWebView? = entry?.let { cached ->
+        if (cached.invalidated) {
+            // The posted eviction destroys the view and notifies its handle.
+            ShopifyCheckout.log.d(LOG_TAG, "Skipping preloaded WebView invalidated on another thread.")
+            return@let null
+        }
         val validEntry = when {
             !cached.isValid(key, clock.elapsedRealtime()) -> {
                 ShopifyCheckout.log.d(LOG_TAG, "Discarding stale or mismatched preloaded WebView.")
@@ -157,11 +204,11 @@ internal class PreloadCache(
         } ?: run {
             // `evict` notifies synchronously, and its observer may re-enter `preload`.
             // Reuse only a fresh replacement that matches the requested key and activity.
-            entry?.takeIf { it.isValid(key, clock.elapsedRealtime()) && it.lifecycleOwner === presenter }
+            entry?.takeIf { !it.invalidated && it.isValid(key, clock.elapsedRealtime()) && it.lifecycleOwner === presenter }
         }
 
         validEntry?.let { cached ->
-            cancelExpiry()
+            expiryScheduler.cancel()
             if (cached.view.isPresented) {
                 ShopifyCheckout.log.d(LOG_TAG, "Preloaded WebView is already presented; creating a new WebView.")
                 null
@@ -212,6 +259,17 @@ internal class PreloadCache(
         }
     }
 
+    /**
+     * Marks the cached preload invalidated, so that [take] refuses it, and returns its view. Any thread
+     * can call this. The caller still evicts the view on the main thread. A preload stored after this
+     * call is not marked.
+     */
+    fun markInvalidated(): CheckoutWebView? {
+        val cached = entry ?: return null
+        cached.invalidated = true
+        return cached.view
+    }
+
     fun invalidate() {
         val cached = clearEntry() ?: return
         if (!cached.view.isPresented) {
@@ -225,8 +283,13 @@ internal class PreloadCache(
      *
      * When view is provided, eviction only occurs if it is still the cached entry. Use this for
      * callbacks from a specific WebView so a stale callback cannot evict a replacement preload.
+     *
+     * With notifyLater, the entry is removed now, but the observer receives a terminal state in a
+     * later main-thread message, unless a newer handle replaces it first. Use this where the observer
+     * must not run inside the caller: an observer can call `present()`, and a presentation that is
+     * still being built is not tracked.
      */
-    fun evict(state: PreloadState, view: CheckoutWebView? = null) {
+    fun evict(state: PreloadState, view: CheckoutWebView? = null, notifyLater: Boolean = false) {
         if (view != null && entry?.view !== view) return
         // Idle reasons describe a removed entry. Invalid requests can fail before an entry exists.
         if (entry == null && state is PreloadState.Idle) return
@@ -236,13 +299,13 @@ internal class PreloadCache(
             ShopifyCheckout.log.d(LOG_TAG, PRELOAD_STATE_HELD_LOG_MESSAGE)
             heldState = HeldState(presentedView, state)
         } else {
-            transition(state)
+            transition(state, notifyLater)
         }
     }
 
     /** Clears the cached entry and all resources associated with its cache lifetime. */
     private fun clearEntry(): Entry? {
-        cancelExpiry()
+        expiryScheduler.cancel()
         val cached = entry ?: return null
         entry = null
         cached.lifecycleOwner.lifecycle.removeObserver(this)
@@ -250,7 +313,7 @@ internal class PreloadCache(
     }
 
     private fun scheduleExpiry(entry: Entry) {
-        cancelExpiry()
+        expiryScheduler.cancel()
         val delay = (entry.ttl - (clock.elapsedRealtime() - entry.createdAt)).coerceAtLeast(0)
         expiryScheduler.schedule(delay) {
             if (this.entry?.view === entry.view) {
@@ -261,10 +324,6 @@ internal class PreloadCache(
                 }
             }
         }
-    }
-
-    private fun cancelExpiry() {
-        expiryScheduler.cancel()
     }
 
     internal val cachedView: CheckoutWebView?

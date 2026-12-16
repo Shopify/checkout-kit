@@ -62,6 +62,41 @@ test("hiding an open checkout hides its iframe until the host is shown again", a
   await expect(button).toBeVisible();
 });
 
+test("inline checkout respects host sizing within the available width", async ({ page }) => {
+  await page.route("https://store.example/checkouts/**", () => {});
+  const checkout = await openInlineCheckout(page);
+  const frame = checkout.locator("iframe");
+  await page.addStyleTag({ content: "body { display: block; }" });
+  await expect(frame).toHaveCSS("width", "400px");
+  await expect(frame).toHaveCSS("height", "600px");
+
+  const merchant = await page.addStyleTag({
+    content: "#inline-loading { width: 450px; max-height: 480px; }",
+  });
+  await expect(frame).toHaveCSS("width", "450px");
+  await expect(frame).toHaveCSS("height", "480px");
+  await merchant.evaluate((style) => {
+    style.textContent = "#inline-loading { width: 100%; }";
+  });
+  await expect(frame).toHaveCSS("width", "480px");
+  await merchant.evaluate((style) => style.parentNode?.removeChild(style));
+
+  const row = await page.addStyleTag({
+    content: `
+      body { display: flex; flex-direction: row; width: 600px; }
+      body > :not(#inline-loading) { display: none; }
+      body::before { content: ""; flex: none; width: 300px; }
+    `,
+  });
+  await expect(frame).toHaveCSS("width", "300px");
+  await row.evaluate((style) => style.parentNode?.removeChild(style));
+
+  for (const width of [320, 360, 480]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(frame).toHaveCSS("width", `${width}px`);
+  }
+});
+
 test("the inline placeholder stays under checkout's frame and under earlier page UI", async ({
   page,
 }) => {

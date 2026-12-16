@@ -183,7 +183,7 @@ export class WalletSessionController {
   }
 
   /**
-   * Applies a new Buy Now variant or selling plan to the ready buttons in place, when nothing
+   * Applies a new Buy now variant or selling plan to the ready buttons in place, when nothing
    * else in the configuration changed and the adapter takes it (a variant of the same product).
    * Returns `false` otherwise, and the caller sets the buttons up again.
    */
@@ -359,7 +359,7 @@ export class WalletSessionController {
       }
       // A cart update queued while loading may have added a selling plan; it runs after ready.
       if (session.cartUpdate.pending) session.cartSellingPlanUnknown = true;
-      // A cart or Buy Now variant known to need a consent notice never shows wallets without it:
+      // A cart or Buy now variant known to need a consent notice never shows wallets without it:
       // always for a Managed Markets buyer, and when it's known to have a selling plan. One that may have a
       // selling plan (an update pending) starts disabled instead; see `#applyConsent`.
       const { managedMarkets } = session.buyerConsent;
@@ -477,7 +477,7 @@ export class WalletSessionController {
 
   /**
    * The notice that applies: a Managed Markets buyer's in every case, as on Online Store, or
-   * else the subscription notice while a selling plan applies (Buy Now with a `sellingPlanId`, or a
+   * else the subscription notice while a selling plan applies (Buy now with a `sellingPlanId`, or a
    * cart with a selling plan). `undefined` when no notice applies; `null` when one applies but the
    * bootstrap's copy is missing or couldn't be read.
    */
@@ -541,7 +541,7 @@ export class WalletSessionController {
   }
 
   /**
-   * Whether a selling plan applies: `yes` (Buy Now with a `sellingPlanId`, or a cart known to
+   * Whether a selling plan applies: `yes` (Buy now with a `sellingPlanId`, or a cart known to
    * have one), `maybe` (a cart whose plan couldn't be read yet), `in_flight` (a cart update is
    * running and there's no copy, so the wallets wait for it), or `no`.
    */
@@ -574,7 +574,7 @@ export class WalletSessionController {
     }
 
     const blocked = notice === null;
-    // The fail-safe kept wallets from a Managed Markets buyer, or from a cart or Buy Now variant
+    // The fail-safe kept wallets from a Managed Markets buyer, or from a cart or Buy now variant
     // that has, or may have, a selling plan: counted once each time it starts, also when a wait for an update in
     // flight turns into it. It counts only once the buttons are ready, so one that starts during
     // setup counts at ready.
