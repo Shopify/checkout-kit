@@ -255,12 +255,9 @@ internal class EmbeddedCheckoutProtocolBridge(
 
     private fun handleComplete(message: String, adapter: CheckoutEventAdapter?) {
         log.d(LOG_TAG, "Handling ${CheckoutProtocol.complete.method}: bubbling up.")
-        var wasPresented = false
-        onMainThread { wasPresented = view.isPresented }
         adapter?.process(message)
         val completionClient = CheckoutProtocol.Client().on(CheckoutProtocol.complete) {
-            // The callback may remove its presentation before requesting a replacement preload.
-            CheckoutWebView.evictForCompletion(view, wasPresented)
+            CheckoutWebView.evictForCompletion(view)
         }
         processWithDefault(
             message,

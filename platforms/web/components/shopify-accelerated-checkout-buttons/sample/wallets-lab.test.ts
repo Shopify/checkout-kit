@@ -279,7 +279,7 @@ it("passes the store domain to configure() and shows it in the snippet", async (
   expect(preview.textContent).toContain('storeDomain: "fixture.myshopify.com",');
 });
 
-it("hides More payment options in Buy Now from its checkbox", async () => {
+it("hides More payment options in Buy now from its checkbox", async () => {
   await mountLab();
   const checkbox = document.getElementById("hide-more-payment-options") as HTMLInputElement;
   const preview = document.getElementById("configuration-preview")!;

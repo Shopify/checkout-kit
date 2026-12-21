@@ -78,13 +78,14 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
         self.delegate = delegate
 
         let checkoutView = CheckoutWebView.for(checkout: url, entryPoint: entryPoint)
-        checkoutView.isPresented = true
         checkoutView.applyColorScheme(colorScheme)
         checkoutView.translatesAutoresizingMaskIntoConstraints = false
         checkoutView.scrollView.contentInsetAdjustmentBehavior = .automatic
         self.checkoutView = checkoutView
 
         super.init(nibName: nil, bundle: nil)
+
+        checkoutView.beginPresentation(by: self)
 
         checkoutView.linkActionProvider = { [weak self] link in
             guard let self else { return .default }
@@ -112,6 +113,18 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    /// An app can release this controller without a dismissal, for example before it shows checkout.
+    /// Cleanup then did not run, and the cache can hold a state for the view that only cleanup reports.
+    ///
+    /// Swift 6.0 does not support isolated deinit, so this work runs on the main actor after deinit.
+    deinit {
+        guard let checkoutView else { return }
+
+        Task { @MainActor in
+            CheckoutWebView.preloadCache.presentationDidEnd(for: checkoutView)
+        }
     }
 
     // MARK: UIViewController Lifecycle

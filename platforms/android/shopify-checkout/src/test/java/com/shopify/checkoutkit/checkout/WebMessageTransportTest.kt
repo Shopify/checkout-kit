@@ -10,6 +10,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
@@ -88,6 +89,22 @@ class WebMessageTransportTest {
         assertThat(script.firstValue).contains(
             """JSON.parse('{"jsonrpc":"2.0","id":"1","result":{"message":"it\'s ready"}}')"""
         )
+    }
+
+    @Test
+    fun `send queued before detach does not evaluate the response hook`() {
+        Thread {
+            WebMessageListenerTransport.send(webView, "EmbeddedCheckoutProtocol", """{"jsonrpc":"2.0","id":"1"}""")
+        }.apply {
+            start()
+            join()
+        }
+
+        // The WebView is destroyed, and its listener removed, before the queued reply runs.
+        WebMessageListenerTransport.detach(webView, "EmbeddedCheckoutProtocolConsumer")
+        shadowOf(Looper.getMainLooper()).idle()
+
+        verify(webView, never()).evaluateJavascript(any(), anyOrNull())
     }
 
     @Test

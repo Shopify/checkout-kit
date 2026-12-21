@@ -22,7 +22,7 @@ export type AcceleratedCheckoutLayout = "horizontal" | "vertical";
 
 /**
  * What a buyer picked. `buy_it_now` is the unbranded Buy it now button, and
- * `more_payment_options` the "More payment options" link Buy Now shows under the wallets. New
+ * `more_payment_options` the "More payment options" link Buy now shows under the wallets. New
  * wallets can be added, so handle other names too.
  */
 export type WalletName =
@@ -114,7 +114,7 @@ export interface WalletStoreContext {
 
 /**
  * The inputs that decide which checkout the buttons are for: the store context, and the cart or
- * the Buy Now variant and selling plan. Presentation, credentials and `onCartRequest` aren't part
+ * the Buy now variant and selling plan. Presentation, credentials and `onCartRequest` aren't part
  * of it.
  */
 export type WalletInputsSnapshot = CartInputsSnapshot | BuyNowInputsSnapshot;
@@ -126,16 +126,16 @@ export type CartInputsSnapshot = WalletStoreContext & {
   readonly sellingPlanId?: undefined;
 };
 
-/** The inputs in Buy Now: the store context and the selected variant and selling plan. */
+/** The inputs in Buy now: the store context and the selected variant and selling plan. */
 export type BuyNowInputsSnapshot = WalletStoreContext & {
   readonly cartId?: undefined;
   readonly variantId: string;
   readonly sellingPlanId?: string | undefined;
 };
 
-/** Internal: what the wallet adapter passes when a buyer picks a wallet in Buy Now. */
+/** Internal: what the wallet adapter passes when a buyer picks a wallet in Buy now. */
 export interface GetCartRequest {
-  /** The element's inputs, in Buy Now. */
+  /** The element's inputs, in Buy now. */
   readonly inputs: BuyNowInputsSnapshot;
   readonly wallet: string;
   readonly signal: AbortSignal;
@@ -148,7 +148,7 @@ export interface GetCartRequest {
 export type GetCart = (request: GetCartRequest) => Promise<unknown>;
 
 /**
- * What `onCartRequest` receives when a buyer picks a wallet in Buy Now: the element's store
+ * What `onCartRequest` receives when a buyer picks a wallet in Buy now: the element's store
  * context, variant and selling plan at that moment, the wallet, and a signal for the attempt.
  * Quantity isn't an element input, so read it from your own state.
  */
@@ -210,7 +210,7 @@ interface AcceleratedCheckoutCommonConfiguration {
 }
 
 /**
- * A replay-safe Buy Now patch accepted by `configure()`. It can set Buy Now
+ * A replay-safe Buy now patch accepted by `configure()`. It can set Buy now
  * inputs and can only clear an existing-cart reference.
  */
 export interface AcceleratedCheckoutBuyNowConfiguration extends AcceleratedCheckoutCommonConfiguration {
@@ -222,7 +222,7 @@ export interface AcceleratedCheckoutBuyNowConfiguration extends AcceleratedCheck
 
 /**
  * A replay-safe existing-cart patch accepted by `configure()`. It can set the
- * cart reference and can only clear Buy Now inputs.
+ * cart reference and can only clear Buy now inputs.
  */
 export interface AcceleratedCheckoutCartConfiguration extends AcceleratedCheckoutCommonConfiguration {
   cartId?: Clearable<CartIdentifier>;
@@ -234,8 +234,8 @@ export interface AcceleratedCheckoutCartConfiguration extends AcceleratedCheckou
 /**
  * A replay-safe patch accepted by `configure()`. Omitted members preserve
  * their current values; an explicitly supplied `null` or `undefined` clears a
- * member. Cart and Buy Now inputs are mutually exclusive. To switch between
- * cart and Buy Now, clear one's inputs in the patch that sets the other's.
+ * member. Cart and Buy now inputs are mutually exclusive. To switch between
+ * cart and Buy now, clear one's inputs in the patch that sets the other's.
  */
 export type AcceleratedCheckoutConfiguration =
   | AcceleratedCheckoutBuyNowConfiguration

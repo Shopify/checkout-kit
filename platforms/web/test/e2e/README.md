@@ -80,7 +80,8 @@ entry is retried with a fresh query string.
   screen or are wider than it, with and without CSS zoom, also a zoom in a closed shadow root that
   the page slots the element into, and in a browser without `Element.currentCSSZoom`, as Safari is.
   It checks that the blocked overlay
-  covers the screen the buyer scrolled to, also after the buyer zooms in and moves the screen,
+  covers the screen the buyer scrolled to without moving it, also after the buyer zooms in and
+  moves the screen,
   with Open checkout and Close on it and working by touch. It also checks that the overlay of an
   element that the page moves into a frame covers the frame.
 - `tests/synthetic/protocol.spec.ts` exercises cross-origin protocol exchanges and public events.

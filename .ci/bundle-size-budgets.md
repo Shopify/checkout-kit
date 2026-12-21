@@ -14,9 +14,11 @@ using `"measurement": "bundle"`. This measures all entry points and shared chunk
 in `dist`. Declarations, source maps, and other package contents are excluded from
 this measurement. `shopify-universal-checkout` and `shop-pay` also have individual file budgets;
 their report names omit the `dist/chunks/` path prefix.
-The separate CDN build has a 175 KiB soft limit and 200 KiB hard limit using
+The separate CDN build has a 250 KiB soft limit and 275 KiB hard limit using
 `"measurement": "cdn"`. It measures all runtime JavaScript in `dist-cdn`, including
-the loader and hashed component chunks (currently about 150.1 KiB). CDN files are
+the loader and hashed component chunks (currently about 225.6 KiB, with
+`<shopify-accelerated-checkout-buttons>` on the stable channel). The total sums
+every component; a page downloads only the loader and the components it loads. CDN files are
 built with `pnpm build:cdn` for both the PR base and head; they are not included in
 the npm tarball. A failed or empty head CDN build fails measurement.
 CDN collection is enabled by default. Callers measuring an npm-only package can

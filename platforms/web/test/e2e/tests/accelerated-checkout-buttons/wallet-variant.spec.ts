@@ -5,7 +5,7 @@ const TAN = "gid://shopify/ProductVariant/2";
 const OTHER_PRODUCT = "gid://shopify/ProductVariant/99";
 const SELLING_PLAN = "gid://shopify/SellingPlan/1";
 
-test.describe("Variant and selling plan changes in Buy Now", () => {
+test.describe("Variant and selling plan changes in Buy now", () => {
   test("applies another variant of the product in place, for the next activation's getCart", async ({
     walletsLab,
   }) => {

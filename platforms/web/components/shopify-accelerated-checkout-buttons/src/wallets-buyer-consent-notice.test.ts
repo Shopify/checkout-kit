@@ -82,7 +82,7 @@ describe("buyer consent notice", () => {
     vi.restoreAllMocks();
   });
 
-  describe("Buy Now", () => {
+  describe("Buy now", () => {
     it("shows the notice under the wallets when a selling plan is selected", async () => {
       createAdapter();
       const element = await mount({

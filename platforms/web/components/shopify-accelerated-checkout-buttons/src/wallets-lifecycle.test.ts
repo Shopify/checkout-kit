@@ -87,7 +87,10 @@ describe("accelerated checkout lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
-  it("settles a valid configuration as unavailable with the production default adapter", async () => {
+  it("uses the production adapter by default, which requests the store's wallet bootstrap", async () => {
+    // Answer the bootstrap as the store answers an unknown token, so the test never reaches it.
+    const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
     overrideWalletAdapterFactoryForTesting(undefined);
     const element = createElement();
     const rendered = vi.fn();
@@ -96,7 +99,17 @@ describe("accelerated checkout lifecycle", () => {
     configureProduct(element);
     document.body.append(element);
 
+    // Node can't import PW's bundle from its CDN either, so the element can't set wallets up.
     await vi.waitFor(() => expect(element.availability.state).toBe("unavailable"));
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://example.myshopify.com/api/v1/wallets/bootstrap",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({
+          "X-Shopify-Storefront-Access-Token": "test-storefront-token",
+        }),
+      }),
+    );
     expect(element.availability).toEqual({ state: "unavailable", reason: "setup_error" });
     expect(element.error).toStrictEqual({ code: "sdk_error" });
     expect(rendered).toHaveBeenCalledOnce();
@@ -149,7 +162,7 @@ describe("accelerated checkout lifecycle", () => {
     expect(root?.getAttribute("aria-busy")).toBe("false");
   });
 
-  it("puts the country and language attributes in the Buy Now inputs", async () => {
+  it("puts the country and language attributes in the Buy now inputs", async () => {
     const adapter = createAdapter(deferred<WalletAdapterOutcome>());
     setWalletAdapterFactoryForTesting(() => adapter);
     const element = createElement();
@@ -225,7 +238,7 @@ describe("accelerated checkout lifecycle", () => {
     expect(element.onCartRequest).toBe(replacement);
 
     const request = adapter.start.mock.calls[0]![0];
-    if (request.mode !== "buy_now") throw new Error("Expected a Buy Now request");
+    if (request.mode !== "buy_now") throw new Error("Expected a Buy now request");
     expect(request.signal.aborted).toBe(false);
     const attempt = {
       inputs: {
@@ -260,7 +273,7 @@ describe("accelerated checkout lifecycle", () => {
     await expectStarts(adapter, 1);
 
     const request = adapter.start.mock.calls[0]![0];
-    if (request.mode !== "buy_now") throw new Error("Expected a Buy Now request");
+    if (request.mode !== "buy_now") throw new Error("Expected a Buy now request");
     // The adapter reports `invalid_cart_id` for anything but a cart ID string.
     await expect(
       request.getCart({
@@ -281,7 +294,7 @@ describe("accelerated checkout lifecycle", () => {
     document.body.append(element);
     await expectStarts(adapter, 1);
     const request = adapter.start.mock.calls[0]![0];
-    if (request.mode !== "buy_now") throw new Error("Expected a Buy Now request");
+    if (request.mode !== "buy_now") throw new Error("Expected a Buy now request");
     const signal = new AbortController().signal;
 
     await request.getCart({
@@ -306,7 +319,7 @@ describe("accelerated checkout lifecycle", () => {
     document.body.append(element);
     await expectStarts(adapter, 1);
     const request = adapter.start.mock.calls[0]![0];
-    if (request.mode !== "buy_now") throw new Error("Expected a Buy Now request");
+    if (request.mode !== "buy_now") throw new Error("Expected a Buy now request");
 
     (element as unknown as { onCartRequest: unknown }).onCartRequest = "not a function";
 
@@ -1052,7 +1065,7 @@ describe("accelerated checkout lifecycle", () => {
     expect(adapter.start).not.toHaveBeenCalled();
   });
 
-  it("reports persistent partial cart or Buy Now configuration once", async () => {
+  it("reports persistent partial cart or Buy now configuration once", async () => {
     const outcome = deferred<WalletAdapterOutcome>();
     const adapter = createAdapter(outcome);
     setWalletAdapterFactoryForTesting(() => adapter);
@@ -1271,7 +1284,7 @@ describe("accelerated checkout lifecycle", () => {
     expect(adapter.start.mock.calls[0]![0].getCart).toBeUndefined();
   });
 
-  it("rejects a Buy Now cart supplier on an existing-cart flow", async () => {
+  it("rejects a Buy now cart supplier on an existing-cart flow", async () => {
     const outcome = deferred<WalletAdapterOutcome>();
     const adapter = createAdapter(outcome);
     setWalletAdapterFactoryForTesting(() => adapter);
@@ -1838,7 +1851,7 @@ describe("hideMorePaymentOptions", () => {
     return element;
   }
 
-  it("shows More payment options in Buy Now by default", async () => {
+  it("shows More payment options in Buy now by default", async () => {
     const outcome = deferred<WalletAdapterOutcome>();
     const adapter = createAdapter(outcome);
     const element = await readyProduct(adapter, outcome);
@@ -1881,7 +1894,7 @@ describe("hideMorePaymentOptions", () => {
       (element: ShopifyAcceleratedCheckoutButtons, on: boolean) =>
         element.configure({ hideMorePaymentOptions: on }),
     ],
-  ])("rebuilds the Buy Now buttons when it changes through %s", async (_name, set) => {
+  ])("rebuilds the Buy now buttons when it changes through %s", async (_name, set) => {
     const outcome = deferred<WalletAdapterOutcome>();
     const adapter = createAdapter(
       outcome,
@@ -1958,7 +1971,7 @@ describe("hideMorePaymentOptions", () => {
   });
 });
 
-describe("Buy Now updates", () => {
+describe("Buy now updates", () => {
   afterEach(() => {
     setWalletAdapterFactoryForTesting();
     document.body.replaceChildren();
@@ -2005,7 +2018,7 @@ describe("Buy Now updates", () => {
     expect(adapter.stop).not.toHaveBeenCalled();
   });
 
-  it("resets an interaction error when it applies new Buy Now inputs, as a rebuild does", async () => {
+  it("resets an interaction error when it applies new Buy now inputs, as a rebuild does", async () => {
     const adapter = { ...createAdapter(readyOutcome()), updateBuyNow: vi.fn(() => true) };
     const element = await readyProduct(adapter);
     await vi.waitFor(() => expect(element.availability.state).toBe("ready"));
@@ -2043,7 +2056,7 @@ describe("Buy Now updates", () => {
     expect(adapter.start).toHaveBeenCalledOnce();
   });
 
-  it("keeps an interaction error published after the Buy Now inputs changed", async () => {
+  it("keeps an interaction error published after the Buy now inputs changed", async () => {
     const adapter = { ...createAdapter(readyOutcome()), updateBuyNow: vi.fn(() => true) };
     const element = await readyProduct(adapter);
     await vi.waitFor(() => expect(element.availability.state).toBe("ready"));

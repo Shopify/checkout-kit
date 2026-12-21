@@ -190,7 +190,7 @@ describe("createWalletDatasource", () => {
     );
   });
 
-  it("creates a Buy Now cart with the wallet named after PW's instrument", async () => {
+  it("creates a Buy now cart with the wallet named after PW's instrument", async () => {
     const getCart = vi.fn(async () => "gid://shopify/Cart/2");
     const { fetchCart, dependencies } = apiClient();
     const datasource = datasourceFor({ inputs: product, getCart, dependencies });
@@ -568,7 +568,7 @@ describe("cart updates", () => {
     });
   });
 
-  it("ignores cart updates in Buy Now", async () => {
+  it("ignores cart updates in Buy now", async () => {
     const client = apiClient();
     const created = createWalletDatasource({
       bootstrapResponse: productResponse,
@@ -585,7 +585,7 @@ describe("cart updates", () => {
   });
 });
 
-describe("Buy Now updates", () => {
+describe("Buy now updates", () => {
   const variant1: BuyNowInputsSnapshot = {
     ...store,
     variantId: "gid://shopify/ProductVariant/1",

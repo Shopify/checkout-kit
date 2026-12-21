@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseWalletBootstrapResponse, portableWalletsContext } from "./wallets-bootstrap-response";
 
-// The shape a Buy Now bootstrap returned from the storefront, with synthetic values.
+// The shape a Buy now bootstrap returned from the storefront, with synthetic values.
 const productResponse = {
   walletConfigs: [
     { name: "shop_pay", supports_subs: true, wallet_params: { merchantName: "Example" } },

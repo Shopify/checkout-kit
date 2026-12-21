@@ -83,7 +83,7 @@ describe("WalletLabAdapter", () => {
     expect(input.mount.textContent).toContain("Apple Pay");
   });
 
-  it("offers More payment options under Buy Now wallets unless hidden, never in cart mode", async () => {
+  it("offers More payment options under Buy now wallets unless hidden, never in cart mode", async () => {
     const shown = request();
     const hidden = request({ hideMorePaymentOptions: true });
     const cart = cartRequest();

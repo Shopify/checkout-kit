@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi, type Mock } from "vitest";
 
 import {
   attachCheckoutShadow,
@@ -48,6 +48,10 @@ function present(options: Parameters<typeof presentCheckoutWindow>[0]): Checkout
 const overlayOf = (element: HTMLElement) =>
   element.shadowRoot!.querySelector<HTMLDialogElement>("#overlay")!;
 
+/** The `overlay` part, the scrim. */
+const scrimOf = (element: HTMLElement) =>
+  element.shadowRoot!.querySelector<HTMLElement>("#overlay-background")!;
+
 const overlayButton = (element: HTMLElement, slot: string, name: "focus" | "close") =>
   overlayOf(element).querySelector<HTMLButtonElement>(
     `slot[name="${slot}"] .overlay-${name}-button`,
@@ -90,6 +94,87 @@ function replacedAsItOpens(replacementWindow: FakeWindow | null) {
     element,
     replaced: { ...replaced, presentation: replacedPresentation },
     current: { ...current, presentation: presentation! },
+  };
+}
+
+// Hidden with an element it's in: a container, one that skips its content, as a closed `<details>`
+// does, or one around the slot that shows it, which a closed shadow root keeps from the page.
+function hiddenWith(
+  element: HTMLElement,
+  around: "container" | "skipping container" | "slot" | "closed slot",
+): () => void {
+  const container = document.createElement("div");
+  if (around === "container" || around === "skipping container") {
+    document.body.append(container);
+    container.append(element);
+  } else {
+    const host = document.createElement("div");
+    const slot = document.createElement("slot");
+    host.attachShadow({ mode: around === "slot" ? "open" : "closed" }).append(container);
+    container.append(slot);
+    document.body.append(host);
+    host.append(element);
+    // As a browser assigns it; happy-dom doesn't. A closed shadow root's slot isn't the page's.
+    if (around === "slot") {
+      Object.defineProperty(element, "assignedSlot", { configurable: true, value: slot });
+    }
+  }
+  return () => {
+    if (around === "skipping container") {
+      container.style.setProperty("content-visibility", "hidden");
+      // As a browser reads it, which happy-dom doesn't: what's in it keeps its box, but isn't shown.
+      const visible = Element.prototype.checkVisibility;
+      vi.spyOn(Element.prototype, "checkVisibility").mockImplementation(
+        function (this: Element, options) {
+          const inside = element.contains(this) || element.shadowRoot!.contains(this);
+          return inside ? false : visible.call(this, options);
+        },
+      );
+      return;
+    }
+    container.style.display = "none";
+    if (around !== "closed slot") return;
+    // As a browser lays it out, which happy-dom doesn't: the element and what's in it have no box.
+    const rects = Element.prototype.getClientRects;
+    vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+      const inside = element.contains(this) || element.shadowRoot!.contains(this);
+      return inside ? ([] as unknown as DOMRectList) : rects.call(this);
+    });
+  };
+}
+
+/**
+ * Boxes that the overlay watches, which happy-dom never reports: the test reports that one box, or
+ * any, starts or stops showing.
+ */
+function watchedBoxes() {
+  const observers = new Set<{ callback: IntersectionObserverCallback; targets: Element[] }>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      readonly #observer;
+      constructor(callback: IntersectionObserverCallback) {
+        this.#observer = { callback, targets: [] as Element[] };
+        observers.add(this.#observer);
+      }
+      observe(target: Element) {
+        this.#observer.targets.push(target);
+      }
+      disconnect() {
+        observers.delete(this.#observer);
+      }
+    },
+  );
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  return {
+    watched: () => [...observers].flatMap(({ targets }) => targets),
+    change: (box?: Element) => {
+      for (const { callback, targets } of observers) {
+        if (!box || targets.includes(box)) callback([], {} as IntersectionObserver);
+      }
+    },
   };
 }
 
@@ -247,6 +332,93 @@ describe("the element's overlay", () => {
     overlayButton(element, "overlay", "close").click();
     expect(checkoutWindow.focus).not.toHaveBeenCalled();
     expect(presentation.isActive()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each(["container", "skipping container", "slot", "closed slot"] as const)(
+    "doesn't cover a checkout the page hides with a %s that the element is in, which stays open",
+    (around) => {
+      const element = checkoutElement();
+      hiddenWith(element, around)();
+      const showModal = showModalAsOlderBrowsers();
+      const checkoutWindow = fakeWindow();
+      const onClose = vi.fn();
+
+      const presentation = present({ element, checkoutWindow, onClose });
+
+      // A modal in a hidden element can't be seen, yet it leaves the page inert.
+      expect(showModal).not.toHaveBeenCalled();
+      expect(overlayOf(element).open).toBe(false);
+      expect(presentation.isActive()).toBe(true);
+      expect(checkoutWindow.close).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
+
+  it("comes down, and leaves its checkout open, when it settles after the page hides an element that the element is in", () => {
+    const element = checkoutElement();
+    const hide = hiddenWith(element, "container");
+    const checkoutWindow = fakeWindow();
+    const onClose = vi.fn();
+    const presentation = present({ element, checkoutWindow, onClose });
+    expect(overlayOf(element).open).toBe(true);
+    hide();
+
+    changeCheckout(element, () => {});
+
+    expect(overlayOf(element).open).toBe(false);
+    // The overlay's close event comes later, and mustn't end the checkout the page hid.
+    overlayOf(element).dispatchEvent(new Event("close"));
+    overlayButton(element, "overlay", "close").click();
+    expect(presentation.isActive()).toBe(true);
+    expect(checkoutWindow.close).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each(["container", "skipping container", "closed slot"] as const)(
+    "comes down, and leaves its checkout open, when the page hides a %s that the element is in later, while it's up",
+    (around) => {
+      const boxes = watchedBoxes();
+      const element = checkoutElement();
+      const hide = hiddenWith(element, around);
+      const checkoutWindow = fakeWindow();
+      const onClose = vi.fn();
+      const presentation = present({ element, checkoutWindow, onClose });
+      boxes.change();
+      expect(overlayOf(element).open).toBe(true);
+      expect(boxes.watched()).toEqual([overlayOf(element), scrimOf(element)]);
+      hide();
+
+      // The overlay stops showing, as a browser reports it once the page hides the container.
+      boxes.change();
+
+      expect(overlayOf(element).open).toBe(false);
+      expect(boxes.watched()).toEqual([]);
+      overlayOf(element).dispatchEvent(new Event("close"));
+      expect(presentation.isActive()).toBe(true);
+      expect(checkoutWindow.close).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    },
+  );
+
+  it("comes down, and leaves its checkout open, when the page hides its scrim while it's up", () => {
+    const boxes = watchedBoxes();
+    const element = checkoutElement();
+    const checkoutWindow = fakeWindow();
+    const onClose = vi.fn();
+    const presentation = present({ element, checkoutWindow, onClose });
+    expect(overlayOf(element).open).toBe(true);
+
+    // As `::part(overlay) { display: none }` does once its `display` transition ends: the scrim
+    // loses its box, and the dialog keeps its own.
+    scrimOf(element).style.display = "none";
+    boxes.change(scrimOf(element));
+
+    expect(overlayOf(element).open).toBe(false);
+    expect(boxes.watched()).toEqual([]);
+    overlayOf(element).dispatchEvent(new Event("close"));
+    expect(presentation.isActive()).toBe(true);
+    expect(checkoutWindow.close).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -695,7 +867,7 @@ describe("the element's overlay", () => {
   it("stays down for a checkout whose page hides the overlay itself", () => {
     const element = checkoutElement();
     // As `::part(overlay) { display: none }` does.
-    element.shadowRoot!.querySelector<HTMLElement>("#overlay-background")!.style.display = "none";
+    scrimOf(element).style.display = "none";
     const showModal = showModalAsOlderBrowsers();
 
     const presentation = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
@@ -769,6 +941,165 @@ describe("the element's overlay", () => {
     expect(onClose).toHaveBeenCalledOnce();
     expect(overlayOf(element).open).toBe(false);
   });
+
+  it("gives the overlay dialog an accessible name and marks close button icons decorative", () => {
+    const element = checkoutElement();
+    const dialog = overlayOf(element);
+
+    expect(dialog.getAttribute("aria-label")).toBe("Checkout");
+    for (const slot of ["overlay", "overlay-blocked"] as const) {
+      const closeButton = overlayButton(element, slot, "close");
+      expect(closeButton.getAttribute("type")).toBe("button");
+      expect(closeButton.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    }
+
+    const blocked = present({ element, checkoutWindow: null, onClose: vi.fn(), onRetry: vi.fn() });
+    expect(dialog.dataset.state).toBe("blocked");
+    expect(dialog.getAttribute("aria-label")).toBe("Checkout");
+    blocked.close();
+  });
+
+  it("restores focus to the triggering control when checkout closes, including after a blocked retry", () => {
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const focusSpy = vi.spyOn(trigger, "focus");
+    const element = checkoutElement();
+
+    const blocked = present({ element, checkoutWindow: null, onClose: vi.fn(), onRetry: vi.fn() });
+    // Simulate modal dialog taking focus from the trigger (happy-dom's showModal doesn't move focus).
+    trigger.blur();
+    focusSpy.mockClear();
+    let retried: CheckoutPresentation | undefined;
+    changeCheckout(element, () => {
+      blocked.close("retry");
+      retried = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+    });
+    expect(focusSpy).not.toHaveBeenCalled();
+
+    overlayButton(element, "overlay", "close").click();
+
+    expect(retried!.isActive()).toBe(false);
+    expect(focusSpy).toHaveBeenCalledOnce();
+  });
+
+  it("preserves focus inside a merchant's focusable shadow host and restores to the deep Buy button when focus is lost", () => {
+    const host = document.createElement("div");
+    host.tabIndex = 0;
+    const shadow = host.attachShadow({ mode: "open" });
+    const buy = document.createElement("button");
+    shadow.append(buy);
+    document.body.append(host);
+    buy.focus();
+    const hostFocus = vi.spyOn(host, "focus");
+    const buyFocus = vi.spyOn(buy, "focus");
+    const element = checkoutElement();
+
+    // When native dialog.close() already restored focus to Buy inside the shadow host, leave it there.
+    const first = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+    hostFocus.mockClear();
+    buyFocus.mockClear();
+    first.close();
+    expect(hostFocus).not.toHaveBeenCalled();
+    expect(buyFocus).not.toHaveBeenCalled();
+
+    // When focus was dropped to body on close, restore directly to Buy instead of the host.
+    buy.focus();
+    const second = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+    buy.blur();
+    hostFocus.mockClear();
+    buyFocus.mockClear();
+    second.close();
+    expect(hostFocus).not.toHaveBeenCalled();
+    expect(buyFocus).toHaveBeenCalledOnce();
+  });
+
+  it("preserves native dialog focus inside a closed focusable shadow host on close", () => {
+    const host = document.createElement("div");
+    host.tabIndex = 0;
+    const shadow = host.attachShadow({ mode: "closed" });
+    const buy = document.createElement("button");
+    shadow.append(buy);
+    document.body.append(host);
+    host.focus();
+    const hostFocus = vi.spyOn(host, "focus");
+    const element = checkoutElement();
+
+    const active = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+    hostFocus.mockClear();
+    active.close();
+
+    expect(hostFocus).not.toHaveBeenCalled();
+  });
+
+  it("does not steal focus from a merchant control when a hidden-overlay checkout closes", () => {
+    const trigger = document.createElement("button");
+    const input = document.createElement("input");
+    document.body.append(trigger, input);
+    trigger.focus();
+    const triggerFocus = vi.spyOn(trigger, "focus");
+    const element = checkoutElement();
+    element.style.display = "none";
+
+    const active = present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+    input.focus();
+    triggerFocus.mockClear();
+    active.close();
+
+    expect(triggerFocus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("falls back to the checkout element when the trigger disconnects, and skips disconnected elements", () => {
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const triggerFocus = vi.spyOn(trigger, "focus");
+    const element = checkoutElement();
+    const elementFocus = vi.spyOn(element, "focus");
+
+    const first = present({
+      element,
+      checkoutWindow: fakeWindow(),
+      onClose: vi.fn(),
+    });
+    triggerFocus.mockClear();
+    trigger.remove();
+    first.close();
+    expect(triggerFocus).not.toHaveBeenCalled();
+    expect(elementFocus).toHaveBeenCalledOnce();
+
+    elementFocus.mockClear();
+    const second = present({
+      element,
+      checkoutWindow: fakeWindow(),
+      onClose: vi.fn(),
+    });
+    element.remove();
+    second.close();
+    expect(elementFocus).not.toHaveBeenCalled();
+  });
+
+  it("does not restore focus to a connected external trigger when the checkout element is disconnected", () => {
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const triggerFocus = vi.spyOn(trigger, "focus");
+    const element = checkoutElement();
+
+    const active = present({
+      element,
+      checkoutWindow: fakeWindow(),
+      onClose: vi.fn(),
+    });
+    triggerFocus.mockClear();
+
+    element.remove();
+    active.close();
+
+    expect(trigger.isConnected).toBe(true);
+    expect(triggerFocus).not.toHaveBeenCalled();
+  });
 });
 
 /** A phone's screen, as `visualViewport` reports it over a page wider than the screen. */
@@ -782,6 +1113,17 @@ class PhoneScreen extends EventTarget {
     Object.assign(this, values);
     this.dispatchEvent(new Event(type));
   }
+}
+
+/** Gives the browser popovers, which happy-dom doesn't have, for the test. */
+function withPopovers(showPopover: (this: HTMLElement) => void) {
+  Object.defineProperty(HTMLElement.prototype, "showPopover", {
+    configurable: true,
+    value: showPopover,
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "showPopover");
+  });
 }
 
 const box = (dialog: HTMLDialogElement) => {
@@ -931,6 +1273,118 @@ describe("the element's overlay on a phone page wider than the screen", () => {
     expect(box(dialog)).toEqual({ inset: "1048px auto auto 0px", width: "216px", height: "397px" });
     screen.change("scroll", { offsetLeft: 571 });
     expect(box(dialog).inset).toBe("1048px auto auto 285.5px");
+  });
+
+  it("takes the zoom that a popover beside it shows before it opens, in a browser without currentCSSZoom", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const dialog = overlayOf(element);
+    // A closed shadow root slots the element into a box that CSS zoom scales to 200%, which the walk
+    // can't see. A box in the top layer is twice the lengths it has, as Safari gives it.
+    const popovers: HTMLElement[] = [];
+    const siblings: (Element | null)[] = [];
+    withPopovers(function () {
+      popovers.push(this);
+      siblings.push(this.previousElementSibling);
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const inTopLayer =
+          this === dialog ? dialog.open : popovers.includes(this) && this.isConnected;
+        const zoom = inTopLayer ? 2 : 0;
+        const { width, height } = this.style;
+        return new DOMRect(0, 0, parseFloat(width) * zoom, parseFloat(height) * zoom);
+      },
+    );
+    let boxAtOpen;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        boxAtOpen = box(this);
+        this.setAttribute("open", "");
+      },
+    );
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(boxAtOpen).toEqual({ inset: "1048px auto auto 0px", width: "216px", height: "397px" });
+    expect(box(dialog)).toEqual({ inset: "1048px auto auto 0px", width: "216px", height: "397px" });
+    // One popover, the overlay's sibling, which shows nothing and is gone once the overlay is up.
+    expect(popovers).toHaveLength(1);
+    expect(siblings).toEqual([dialog]);
+    expect(popovers[0]?.popover).toBe("manual");
+    expect(popovers[0]?.style.visibility).toBe("hidden");
+    expect(popovers[0]?.isConnected).toBe(false);
+    expect(dialog.parentElement?.children).toHaveLength(1);
+  });
+
+  it("takes the zoom of a popover beside it with the zoom the overlay has of its own", () => {
+    const screen = new PhoneScreen();
+    vi.stubGlobal("visualViewport", screen);
+    const element = checkoutElement();
+    const dialog = overlayOf(element);
+    element.shadowRoot?.append(
+      Object.assign(document.createElement("style"), { textContent: "#overlay { zoom: 0.8 }" }),
+    );
+    // A closed shadow root slots the element into a box that CSS zoom scales to 200%, which the walk
+    // can't see. A box in the top layer is its lengths times its zoom, as Safari gives it.
+    const popovers: HTMLElement[] = [];
+    withPopovers(function () {
+      popovers.push(this);
+    });
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        const inTopLayer =
+          this === dialog ? dialog.open : popovers.includes(this) && this.isConnected;
+        const zoom = inTopLayer ? 2 * (Number(window.getComputedStyle(this).zoom) || 1) : 0;
+        const { width, height } = this.style;
+        return new DOMRect(0, 0, parseFloat(width) * zoom, parseFloat(height) * zoom);
+      },
+    );
+    let boxAtOpen;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        boxAtOpen = box(this);
+        this.setAttribute("open", "");
+      },
+    );
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(boxAtOpen).toEqual({
+      inset: "1310px auto auto 0px",
+      width: "270px",
+      height: "496.25px",
+    });
+    expect(box(dialog)).toEqual({
+      inset: "1310px auto auto 0px",
+      width: "270px",
+      height: "496.25px",
+    });
+  });
+
+  it("takes the zoom of the walk before it opens when the browser refuses the popover", () => {
+    vi.stubGlobal("visualViewport", new PhoneScreen());
+    const element = checkoutElement();
+    const dialog = overlayOf(element);
+    const showPopover = vi.fn(() => {
+      throw new DOMException("Not supported.", "NotSupportedError");
+    });
+    withPopovers(showPopover);
+    let boxAtOpen;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementationOnce(
+      function (this: HTMLDialogElement) {
+        boxAtOpen = box(this);
+        this.setAttribute("open", "");
+      },
+    );
+
+    present({ element, checkoutWindow: fakeWindow(), onClose: vi.fn() });
+
+    expect(showPopover).toHaveBeenCalledOnce();
+    expect(boxAtOpen).toEqual({ inset: "2096px auto auto 0px", width: "432px", height: "794px" });
+    expect(dialog.open).toBe(true);
+    expect(dialog.parentElement?.children).toHaveLength(1);
   });
 
   it("takes the zoom of the walk in a browser that gives the overlay's box in its own lengths", () => {

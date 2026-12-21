@@ -87,12 +87,12 @@ describe("invalid configuration never loads Portable Wallets", () => {
     ["invalid layout", "configuration_invalid", { ...validProduct, layout: "grid" }],
     ["invalid walletCount", "configuration_invalid", { ...validProduct, walletCount: 1.5 }],
     [
-      "mixed cart and Buy Now input",
+      "mixed cart and Buy now input",
       "configuration_invalid",
       { ...validProduct, cartId: "existing-cart-reference" },
     ],
     [
-      "Buy Now without onCartRequest",
+      "Buy now without onCartRequest",
       "configuration_invalid",
       { ...validProduct, onCartRequest: undefined },
     ],
@@ -102,7 +102,7 @@ describe("invalid configuration never loads Portable Wallets", () => {
       { ...validProduct, variantId: undefined, sellingPlanId: "gid://shopify/SellingPlan/1" },
     ],
     [
-      "store context without a cart or Buy Now input",
+      "store context without a cart or Buy now input",
       "configuration_invalid",
       { ...validProduct, variantId: undefined, onCartRequest: undefined },
     ],

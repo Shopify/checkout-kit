@@ -28,7 +28,16 @@ export function openInlineCheckoutPresentation({
   // assistive technology skips it. A visually hidden status says that checkout is loading instead.
   const style = document.createElement("style");
   style.textContent = `
-    :host(:not([hidden])) { display: block; block-size: 600px; }
+    :host(:not([hidden])) {
+      display: block;
+      box-sizing: border-box;
+      inline-size: 400px;
+      max-inline-size: min(480px, 100%);
+      block-size: 600px;
+    }
+    @media (max-width: 480px) {
+      :host(:not([hidden])) { inline-size: 100%; }
+    }
     .Shopify-target {
       display: grid;
       grid-template: minmax(0, 1fr) / minmax(0, 1fr);

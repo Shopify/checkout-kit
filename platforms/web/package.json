@@ -1,6 +1,6 @@
 {
   "name": "@shopify/checkout-kit",
-  "version": "4.0.1",
+  "version": "4.1.0",
   "description": "A web component for embedding Shopify's Checkout Kit in any website.",
   "license": "MIT",
   "author": "Shopify",
@@ -117,6 +117,8 @@
     "@shopify/checkout-kit-core": "workspace:*",
     "@shopify/checkout-kit-shop-pay": "workspace:*",
     "@shopify/checkout-kit-universal-checkout": "workspace:*",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "^22.10.0",
     "@typescript-eslint/parser": "^8.70.1",
     "@vitest/coverage-v8": "^5.1.0",

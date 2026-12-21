@@ -1,11 +1,14 @@
 package com.shopify.checkoutkit.checkout
+import android.os.Handler
 import android.os.Looper
+import android.webkit.WebView
 import androidx.activity.ComponentActivity
 import com.shopify.checkoutkit.internal.protocol.CheckoutProtocol
 import com.shopify.checkoutkit.internal.protocol.EmbeddedCheckoutProtocolBridge
 import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetry
 import com.shopify.checkoutkit.internal.web.CheckoutWebView
 import com.shopify.checkoutkit.internal.web.CheckoutWebViewListener
+import com.shopify.checkoutkit.internal.web.WebMessageTransport
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
 import org.junit.Before
@@ -15,12 +18,15 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class CheckoutCompletionCacheTest {
     private lateinit var activity: ComponentActivity
     private lateinit var initialConfiguration: Configuration
     private val views = mutableListOf<CheckoutWebView>()
+    private val checkouts = mutableListOf<ShopifyCheckout>()
     private val checkoutUrl = "https://example.com/cart/checkout-example"
     private val nextCheckoutUrl = "https://example.com/cart/next-checkout-example"
 
@@ -36,6 +42,7 @@ class CheckoutCompletionCacheTest {
 
     @After
     fun tearDown() {
+        checkouts.forEach(ShopifyCheckout::destroy)
         CheckoutWebView.clearCache()
         views.distinct().forEach { view ->
             if (!shadowOf(view).wasDestroyCalled()) {
@@ -44,7 +51,10 @@ class CheckoutCompletionCacheTest {
             }
         }
         shadowOf(Looper.getMainLooper()).idle()
-        ShopifyCheckout.configure { it.preloading = initialConfiguration.preloading }
+        ShopifyCheckout.configure {
+            it.preloading = initialConfiguration.preloading
+            it.appearance = initialConfiguration.appearance
+        }
         CheckoutTelemetry.overrideRecorderForTesting(null)
     }
 
@@ -152,6 +162,139 @@ class CheckoutCompletionCacheTest {
         assertThat(shadowOf(replacement).wasDestroyCalled()).isTrue()
     }
 
+    @Test
+    fun `protocol-thread completion evicts a same-checkout replacement while checkout stays open`() {
+        val transport = ProtocolThreadTransport()
+        presentPreloadedCheckout(transport)
+        val completed = views.single()
+        val replacement = preloadThroughService(checkoutUrl)
+
+        transport.receiveOnProtocolThread(completionMessage)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isNull()
+        assertThat(shadowOf(replacement).wasDestroyCalled()).isTrue()
+        assertThat(shadowOf(completed).wasDestroyCalled()).isFalse()
+    }
+
+    @Test
+    fun `protocol-thread completion evicts a same-checkout replacement when checkout closes first`() {
+        val transport = ProtocolThreadTransport()
+        val checkout = presentPreloadedCheckout(transport)
+        val replacement = preloadThroughService(checkoutUrl)
+
+        // The main queue stays held, so the completion's main-thread work runs after the close.
+        transport.receiveOnProtocolThread(completionMessage)
+        checkout.destroy()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isNull()
+        assertThat(shadowOf(replacement).wasDestroyCalled()).isTrue()
+    }
+
+    @Test
+    fun `protocol-thread completion keeps a different checkout preloaded before checkout closes`() {
+        val transport = ProtocolThreadTransport()
+        val checkout = presentPreloadedCheckout(transport)
+        val nextPreload = preloadThroughService(nextCheckoutUrl)
+
+        transport.receiveOnProtocolThread(completionMessage)
+        checkout.destroy()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isSameAs(nextPreload)
+        assertThat(shadowOf(nextPreload).wasDestroyCalled()).isFalse()
+    }
+
+    @Test
+    fun `completion evicts a same-checkout replacement preloaded after the app changes its appearance`() {
+        val completed = presentCheckout()
+        ShopifyCheckout.configure { it.appearance = CheckoutAppearance.App(ColorScheme.Dark()) }
+        val replacement = preload(checkoutUrl)
+
+        bridge(completed).receiveMessage(completionMessage)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isNull()
+        assertThat(shadowOf(replacement).wasDestroyCalled()).isTrue()
+    }
+
+    @Test
+    fun `completion keeps a different checkout preloaded after the app changes its appearance`() {
+        val completed = presentCheckout()
+        ShopifyCheckout.configure { it.appearance = CheckoutAppearance.App(ColorScheme.Dark()) }
+        val nextPreload = preload(nextCheckoutUrl)
+
+        bridge(completed).receiveMessage(completionMessage)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isSameAs(nextPreload)
+        assertThat(shadowOf(nextPreload).wasDestroyCalled()).isFalse()
+    }
+
+    @Test
+    fun `completion after checkout closes evicts a same-checkout replacement that the main queue runs first`() {
+        val transport = ProtocolThreadTransport()
+        val closed = presentAndClosePreloadedCheckout(transport)
+        val replacement = queuePreload(checkoutUrl)
+
+        // The main queue stays held, so the replacement replaces the closed view before the eviction runs.
+        transport.receiveOnProtocolThread(completionMessage)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(replacement()).isNotSameAs(closed)
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isNull()
+        assertThat(shadowOf(replacement()).wasDestroyCalled()).isTrue()
+    }
+
+    @Test
+    fun `completion after checkout closes keeps a different checkout that the main queue runs first`() {
+        val transport = ProtocolThreadTransport()
+        presentAndClosePreloadedCheckout(transport)
+        val nextPreload = queuePreload(nextCheckoutUrl)
+
+        transport.receiveOnProtocolThread(completionMessage)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isSameAs(nextPreload())
+        assertThat(shadowOf(nextPreload()).wasDestroyCalled()).isFalse()
+    }
+
+    /** Preloads [checkoutUrl] and shows it in app-hosted checkout, as a merchant does through the public API. */
+    private fun presentPreloadedCheckout(transport: WebMessageTransport): ShopifyCheckout {
+        val preloaded = preloadThroughService(checkoutUrl, transport)
+        val checkout = ShopifyCheckout.create(checkoutUrl, activity, transport) {}.also(checkouts::add)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertThat(preloaded.isPresented).isTrue()
+        return checkout
+    }
+
+    /** Presents a preload of [checkoutUrl] and closes it. The cache keeps the closed view and its message listener. */
+    private fun presentAndClosePreloadedCheckout(transport: WebMessageTransport): CheckoutWebView {
+        presentPreloadedCheckout(transport).destroy()
+        shadowOf(Looper.getMainLooper()).idle()
+        return views.single().also { assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isSameAs(it) }
+    }
+
+    /** Queues a preload of [url] on the main thread and returns a reader of the view that it caches. */
+    private fun queuePreload(url: String): () -> CheckoutWebView {
+        var preloaded: CheckoutWebView? = null
+        Handler(Looper.getMainLooper()).post {
+            CheckoutService.preload(url, activity, FakeWebMessageTransport())
+            preloaded = CheckoutWebView.cachedPreloadViewForTesting()?.also(views::add)
+        }
+        return { requireNotNull(preloaded) { "The queued preload did not run." } }
+    }
+
+    private fun preloadThroughService(
+        url: String,
+        transport: WebMessageTransport = FakeWebMessageTransport(),
+    ): CheckoutWebView {
+        CheckoutService.preload(url, activity, transport)
+        shadowOf(Looper.getMainLooper()).idle()
+        return requireNotNull(CheckoutWebView.cachedPreloadViewForTesting()).also(views::add)
+    }
+
     private fun presentCheckout(): CheckoutWebView =
         CheckoutWebView.checkoutViewFor(checkoutUrl, activity, FakeWebMessageTransport()).also {
             it.markPresented()
@@ -181,6 +324,37 @@ class CheckoutCompletionCacheTest {
             FakeWebMessageTransport(),
             protocolMessageExecutor = Executor { it.run() },
         ).also { it.setPresentationListener(listener) }
+    }
+
+    /**
+     * Delivers messages to the production protocol thread and waits for it there, while the test
+     * holds the main queue. That thread handles messages in order, so the reply to a probe request
+     * sent after a message shows that the message was handled.
+     */
+    private class ProtocolThreadTransport(
+        private val transport: FakeWebMessageTransport = FakeWebMessageTransport(),
+    ) : WebMessageTransport by transport {
+        private val replies = LinkedBlockingQueue<String>()
+
+        override fun send(webView: WebView, targetObjectName: String, message: String) {
+            replies.add(message)
+        }
+
+        fun receiveOnProtocolThread(message: String) {
+            transport.dispatchMessage(message, sourceOrigin = CHECKOUT_ORIGIN)
+            transport.dispatchMessage(PROBE_REQUEST, sourceOrigin = CHECKOUT_ORIGIN)
+            val reply = checkNotNull(replies.poll(PROTOCOL_THREAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                "The protocol thread did not reply."
+            }
+            assertThat(reply).contains(PROBE_ID)
+        }
+
+        private companion object {
+            const val CHECKOUT_ORIGIN = "https://example.com"
+            const val PROBE_ID = "protocol-thread-probe"
+            const val PROBE_REQUEST = """{"jsonrpc":"2.0","id":"$PROBE_ID","method":"unknownMethod"}"""
+            const val PROTOCOL_THREAD_TIMEOUT_SECONDS = 5L
+        }
     }
 
     private val completionMessage = """

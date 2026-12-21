@@ -23,6 +23,7 @@ Check out our blog to
 - [Basic Usage](#basic-usage)
 - [Universal Checkout](#universal-checkout)
 - [Shop Pay](#shop-pay)
+- [Accelerated checkout buttons](#accelerated-checkout-buttons)
 - [Programmatic Usage](#programmatic-usage)
 - [Manual registration and custom tag names](#manual-registration-and-custom-tag-names)
 - [Usage with other frameworks](#usage-with-other-frameworks)
@@ -61,13 +62,13 @@ Use the following steps to get started with adding it to your web application:
 
 ### Installation
 
-Install Checkout Kit for Web `4.0.1`:
+Install Checkout Kit for Web `4.1.0`:
 
 ```sh
-pnpm add @shopify/checkout-kit@4.0.1
+pnpm add @shopify/checkout-kit@4.1.0
 
 # or using npm
-npm install @shopify/checkout-kit@4.0.1
+npm install @shopify/checkout-kit@4.1.0
 ```
 
 Stable releases are published under the `latest` dist-tag. Omit the version
@@ -172,6 +173,20 @@ Like Universal Checkout, `<shop-pay>` takes a session URL created by your server
 and reports each shop's checkout through batched lifecycle events, its only state
 surface. See the [Shop Pay guide](documentation/shop-pay.md) and
 [sample](https://github.com/Shopify/checkout-kit/blob/main/platforms/web/sample/shop-pay/README.md).
+
+## Accelerated checkout buttons
+
+Use `<shopify-accelerated-checkout-buttons>` to show a store's wallet buttons, such
+as Shop Pay, Apple Pay, Google Pay and PayPal, on a product page or a cart page.
+Shopify picks the wallets from your store's payment settings and the buyer's
+device. On a product page, the element calls your `onCartRequest` function to
+create a cart when the buyer picks a wallet; on a cart page, you give it the
+cart's ID.
+
+The element ships on the CDN only, so load it with
+`loadComponents(['shopify-accelerated-checkout-buttons'])`. It isn't in the
+`@shopify/checkout-kit` npm package yet. See the
+[accelerated checkout buttons guide](documentation/accelerated-checkout-buttons.md).
 
 ## Programmatic Usage
 
@@ -530,6 +545,13 @@ include checkout URLs, message payloads, buyer data, or checkout, order,
 customer, or shop identifiers. Set the attribute or property to `false` to opt
 out; changing it at runtime also discards buffered measurements.
 
+`<shopify-accelerated-checkout-buttons>` reports its own setup and outcome
+metrics, listed in the
+[metrics contract](../shared/telemetry/contract/metrics.md#accelerated-checkout-buttons-web).
+Its `telemetry` attribute turns those off, but not the metrics, logs and error
+reports of the wallet buttons it loads from Shopify; see
+[its telemetry page](components/shopify-accelerated-checkout-buttons/documentation/telemetry.md).
+
 On web, navigation duration starts when Checkout Kit opens the popup and ends
 when checkout sends `ec.start`, because the host page cannot reliably observe
 cross-origin checkout page-finish. `ec.start` means checkout is loaded and
@@ -546,8 +568,10 @@ checkout.telemetry = false;
 ### Popup dimensions
 
 When `target="popup"`, the popup is centered over the host window. Defaults
-are `600 × 600`, capped at 90% of the host window. Override via CSS custom
-properties:
+are `600 × 600`, capped at 90% of the host window. `<shopify-universal-checkout>`
+defaults to `480 × 820` instead, sized to its single-column layout, capped at
+the screen's available width and 90% of its available height, and centered on
+the screen. Override via CSS custom properties:
 
 ```css
 shopify-checkout {
@@ -569,7 +593,10 @@ phone, a page wider than the screen lets the buyer scroll the screen across a
 larger area, and the scrim follows the screen as the buyer scrolls or zooms.
 Hide it by either:
 
-- Setting `display: none` on the element itself, or
+- Setting `display: none` on the element itself, or on an element it is in,
+- Putting the element in content that the browser does not show, such as a
+  closed `<details>` or an element with `hidden="until-found"` or
+  `content-visibility: hidden`, or
 - Targeting the `overlay` shadow part:
 
 ```css
@@ -577,6 +604,11 @@ shopify-checkout::part(overlay) {
   display: none;
 }
 ```
+
+If your page hides the scrim in one of these ways while it shows, the scrim
+comes down and the checkout stays open without it. `visibility: hidden` on the
+element or on an element it is in does not hide the scrim: browsers show a
+modal dialog over the page.
 
 Showing the scrim and taking it down move focus, which runs your page's focus
 listeners. If those listeners change the checkout or hide the element, the

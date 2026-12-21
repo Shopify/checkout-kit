@@ -12,7 +12,7 @@ declare global {
 type AcceleratedCheckoutLayout = "horizontal" | "vertical";
 /**
  * What a buyer picked. `buy_it_now` is the unbranded Buy it now button, and
- * `more_payment_options` the "More payment options" link Buy Now shows under the wallets. New
+ * `more_payment_options` the "More payment options" link Buy now shows under the wallets. New
  * wallets can be added, so handle other names too.
  */
 type WalletName = "shop_pay" | "apple_pay" | "google_pay" | "paypal" | "amazon_pay" | "buy_with_prime" | "buy_it_now" | "more_payment_options" | (string & {});
@@ -87,7 +87,7 @@ interface AcceleratedCheckoutErrorEventDetail {
   error: AcceleratedCheckoutError;
 }
 /**
- * What `onCartRequest` receives when a buyer picks a wallet in Buy Now: the element's store
+ * What `onCartRequest` receives when a buyer picks a wallet in Buy now: the element's store
  * context, variant and selling plan at that moment, the wallet, and a signal for the attempt.
  * Quantity isn't an element input, so read it from your own state.
  */
@@ -145,7 +145,7 @@ interface AcceleratedCheckoutCommonConfiguration {
   telemetry?: Clearable<boolean>;
 }
 /**
- * A replay-safe Buy Now patch accepted by `configure()`. It can set Buy Now
+ * A replay-safe Buy now patch accepted by `configure()`. It can set Buy now
  * inputs and can only clear an existing-cart reference.
  */
 interface AcceleratedCheckoutBuyNowConfiguration extends AcceleratedCheckoutCommonConfiguration {
@@ -156,7 +156,7 @@ interface AcceleratedCheckoutBuyNowConfiguration extends AcceleratedCheckoutComm
 }
 /**
  * A replay-safe existing-cart patch accepted by `configure()`. It can set the
- * cart reference and can only clear Buy Now inputs.
+ * cart reference and can only clear Buy now inputs.
  */
 interface AcceleratedCheckoutCartConfiguration extends AcceleratedCheckoutCommonConfiguration {
   cartId?: Clearable<CartIdentifier>;
@@ -167,8 +167,8 @@ interface AcceleratedCheckoutCartConfiguration extends AcceleratedCheckoutCommon
 /**
  * A replay-safe patch accepted by `configure()`. Omitted members preserve
  * their current values; an explicitly supplied `null` or `undefined` clears a
- * member. Cart and Buy Now inputs are mutually exclusive. To switch between
- * cart and Buy Now, clear one's inputs in the patch that sets the other's.
+ * member. Cart and Buy now inputs are mutually exclusive. To switch between
+ * cart and Buy now, clear one's inputs in the patch that sets the other's.
  */
 type AcceleratedCheckoutConfiguration = AcceleratedCheckoutBuyNowConfiguration | AcceleratedCheckoutCartConfiguration;
 interface AcceleratedCheckoutAttributes {
@@ -252,12 +252,12 @@ declare const HTMLElementBase: typeof HTMLElement;
  * @attribute language - Current buyer language, as a BCP 47 tag (`en`, `pt-BR`) or a Storefront API `LanguageCode` (`EN`, `PT_BR`). Use one of the shop's published languages. It sets the language of the wallet text; languages without translations show English. The first language on a page stays until the page reloads.
  * @attribute storefront-access-token - The storefront's public Storefront API access token. Required.
  * @attribute cart-id - The existing cart for cart mode, as a Storefront API ID. It includes the cart's key, so render it only into pages for that buyer.
- * @attribute variant-id - Selected product variant for Buy Now, as a Storefront API ID such as `gid://shopify/ProductVariant/1`.
- * @attribute selling-plan-id - Optional selling plan for Buy Now, as a Storefront API ID such as `gid://shopify/SellingPlan/1`.
+ * @attribute variant-id - Selected product variant for Buy now, as a Storefront API ID such as `gid://shopify/ProductVariant/1`.
+ * @attribute selling-plan-id - Optional selling plan for Buy now, as a Storefront API ID such as `gid://shopify/SellingPlan/1`.
  * @attribute wallet-count - Maximum number of wallets to render, as a non-negative integer. Leave it out (or empty) to show every eligible wallet. On a product page, `1` shows one wallet, as on an Online Store product page. `0` shows none and logs a warning.
  * @attribute layout - Requested `horizontal` (the default) or `vertical` wallet layout.
  * @attribute disabled - Disables the wallet buttons without removing them, for example while the selected variant can't be bought. Changing it updates the buttons in place.
- * @attribute hide-more-payment-options - Hides the "More payment options" link that Buy Now shows under the wallet buttons by default. Cart mode never shows it. Changing it rebuilds the buttons.
+ * @attribute hide-more-payment-options - Hides the "More payment options" link that Buy now shows under the wallet buttons by default. Cart mode never shows it. Changing it rebuilds the buttons.
  * @attribute log-level - Console logging verbosity: `debug`, `warn`, `error` (the default) or `none`.
  * @attribute telemetry - Set to `false` to turn off the element's anonymous diagnostic metrics. The wallet buttons it loads from Shopify still send their own metrics, logs, error reports and analytics events.
  *
@@ -273,7 +273,7 @@ declare const HTMLElementBase: typeof HTMLElement;
  * @cssprop --shopify-accelerated-checkout-skeleton-animation-opacity-start - Loading skeleton opacity at rest. Defaults to `1`.
  * @cssprop --shopify-accelerated-checkout-skeleton-animation-opacity-end - Loading skeleton opacity at the pulse's lowest point. Defaults to `0.5`.
  *
- * @csspart buyer-consent - The consent notice shown under the wallet buttons while the cart or the Buy Now variant has a selling plan (a subscription or deferred purchase). It uses the page's font and color at a smaller size. Restyle it, but keep it visible: buyers must see it before paying with a wallet.
+ * @csspart buyer-consent - The consent notice shown under the wallet buttons while the cart or the Buy now variant has a selling plan (a subscription or deferred purchase). It uses the page's font and color at a smaller size. Restyle it, but keep it visible: buyers must see it before paying with a wallet.
  * @csspart buyer-consent-link - A link inside the consent notice, such as the cancellation policy. It opens in a dialog over the page; a modified or middle click opens it in a new tab.
  *
  * @event {ShopifyAcceleratedCheckoutRenderEvent} render - Dispatched when the element publishes a ready or unavailable render outcome. Once the element is unavailable with a setup error, a new setup error dispatches only `error`.
@@ -338,13 +338,13 @@ export declare class ShopifyAcceleratedCheckoutButtons extends HTMLElementBase i
   get disabled(): boolean;
   set disabled(value: boolean | null | undefined);
   /**
-   * Whether Buy Now hides its "More payment options" link. Cart mode never shows it. Reads
+   * Whether Buy now hides its "More payment options" link. Cart mode never shows it. Reads
    * `false` while the current input is invalid.
    */
   get hideMorePaymentOptions(): boolean;
   set hideMorePaymentOptions(value: boolean | null | undefined);
   /**
-   * Buy Now only: a function, not an event handler. It creates a cart when a buyer picks a
+   * Buy now only: a function, not an event handler. It creates a cart when a buyer picks a
    * wallet, and resolves with `{ cartId }`. Reads `undefined` while unset or not a function.
    */
   get onCartRequest(): AcceleratedCheckoutCartRequestHandler | undefined;
@@ -367,7 +367,7 @@ export declare class ShopifyAcceleratedCheckoutButtons extends HTMLElementBase i
   get availability(): AcceleratedCheckoutAvailability;
   /**
    * The latest error, or `undefined`. It resets to `undefined` when a cart update or a
-   * configuration change starts, and in Buy Now when a new wallet attempt starts. In cart mode, a
+   * configuration change starts, and in Buy now when a new wallet attempt starts. In cart mode, a
    * retry keeps the error until one of those. Each new error dispatches an `error` event.
    */
   get error(): AcceleratedCheckoutError | undefined;
@@ -377,7 +377,7 @@ export declare class ShopifyAcceleratedCheckoutButtons extends HTMLElementBase i
    * quantity. Lines, quantities and totals are read from the cart when a buyer picks a
    * wallet; this refreshes whether the cart requires shipping and has a selling plan,
    * without rebuilding the buttons. Which wallets show is decided when the buttons are set
-   * up and is not refreshed. For a different cart, set `cartId` instead. Ignored in Buy Now;
+   * up and is not refreshed. For a different cart, set `cartId` instead. Ignored in Buy now;
    * before the buttons are ready, the refresh runs once they are. The buttons don't check
    * for an empty cart: hide or remove the element while the cart is empty.
    */

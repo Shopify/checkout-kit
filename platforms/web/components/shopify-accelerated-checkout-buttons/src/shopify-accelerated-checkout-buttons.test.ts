@@ -260,7 +260,7 @@ describe("accelerated checkout buttons element", () => {
     expect(element.walletCount).toBeUndefined();
   });
 
-  it("types Buy Now and existing-cart configuration as mutually exclusive", () => {
+  it("types Buy now and existing-cart configuration as mutually exclusive", () => {
     const onCartRequest: AcceleratedCheckoutCartRequestHandler = vi
       .fn()
       .mockResolvedValue({ cartId: "created-cart-reference" });
@@ -288,12 +288,12 @@ describe("accelerated checkout buttons element", () => {
       onCartRequest,
     });
 
-    // @ts-expect-error Cart and Buy Now inputs cannot be configured together.
+    // @ts-expect-error Cart and Buy now inputs cannot be configured together.
     acceptsConfiguration({
       cartId: "existing-cart-reference",
       variantId: "gid://shopify/ProductVariant/1",
     });
-    // @ts-expect-error An existing-cart flow cannot configure a Buy Now cart supplier.
+    // @ts-expect-error An existing-cart flow cannot configure a Buy now cart supplier.
     acceptsConfiguration({
       cartId: "existing-cart-reference",
       onCartRequest,

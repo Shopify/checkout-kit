@@ -88,6 +88,23 @@ class CheckoutUrlDecoratorTest {
         assertAppearanceDecoratesWith(customized, "light", "shop")
     }
 
+    @Test
+    fun `undecorated removes what each appearance adds`() {
+        val appearances = listOf(
+            CheckoutAppearance.App(ColorScheme.Dark()),
+            CheckoutAppearance.App(ColorScheme.Light()),
+            CheckoutAppearance.Storefront(),
+        )
+
+        listOf(BASE_URL, "$BASE_URL?key=cart_token").forEach { url ->
+            appearances.forEach { appearance ->
+                ShopifyCheckout.configure { it.appearance = appearance }
+
+                assertThat(CheckoutUrlDecorator.undecorated(CheckoutUrlDecorator.decorate(url))).isEqualTo(url)
+            }
+        }
+    }
+
     private fun assertAppearanceDecoratesWith(
         appearance: CheckoutAppearance,
         expectedColorScheme: String,

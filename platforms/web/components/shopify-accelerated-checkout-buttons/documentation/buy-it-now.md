@@ -1,6 +1,6 @@
 # Buy it now
 
-In Buy Now, when none of your store's wallets can show for the buyer,
+In Buy now, when none of your store's wallets can show for the buyer,
 `<shopify-accelerated-checkout-buttons>` shows a "Buy it now" button instead, as Shopify's Online
 Store does on a product page. The element calls your `onCartRequest` with `wallet: "buy_it_now"`,
 then opens checkout with the purchase. The "More payment options" link doesn't show with it.

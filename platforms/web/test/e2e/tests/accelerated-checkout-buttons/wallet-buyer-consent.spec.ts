@@ -1,7 +1,7 @@
 import { expect, test } from "../../support/accelerated-checkout-buttons";
 
 test.describe("Buyer consent notice", () => {
-  test("shows the consent notice under Buy Now wallets while a selling plan is selected", async ({
+  test("shows the consent notice under Buy now wallets while a selling plan is selected", async ({
     walletsLab,
   }) => {
     await walletsLab.goto();
