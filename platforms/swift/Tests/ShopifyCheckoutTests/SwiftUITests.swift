@@ -236,13 +236,261 @@ class CheckoutViewControllerTests: XCTestCase {
         XCTAssertFalse(cache.hasActiveExpiryTimer())
     }
 
+    func testControllerReleasedBeforeItShowsCheckoutLetsAnotherCartInvalidateThePreloadAtOnce() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let otherURL = try XCTUnwrap(URL(string: "https://www.shopify.com?key=other_cart_token"))
+        weak var releasedContent: CheckoutWebViewController?
+        do {
+            releasedContent = CheckoutViewController(checkout: checkoutURL).topViewController as? CheckoutWebViewController
+        }
+        try await waitForRelease { releasedContent }
+        XCTAssertTrue(CheckoutWebView.preloadCache.hasEntry())
+        let next = CheckoutViewController(checkout: otherURL)
+        defer { ShopifyCheckout.dismantleUIViewController(next, coordinator: ()) }
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+    }
+
+    func testControllerReleasedBeforeItShowsCheckoutReportsTheStateHeldWhenAnotherCartOpened() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let invalidated = expectation(description: "the handle reports the held state")
+        preload.onStateChange = { if $0 == .idle(reason: .invalidated) { invalidated.fulfill() } }
+        let otherURL = try XCTUnwrap(URL(string: "https://www.shopify.com?key=other_cart_token"))
+        weak var releasedContent: CheckoutWebViewController?
+        let next: CheckoutViewController
+        do {
+            let released = CheckoutViewController(checkout: checkoutURL)
+            releasedContent = released.topViewController as? CheckoutWebViewController
+            next = CheckoutViewController(checkout: otherURL)
+            XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+            XCTAssertEqual(preload.state, .loading)
+            withExtendedLifetime(released) {}
+        }
+        defer { ShopifyCheckout.dismantleUIViewController(next, coordinator: ()) }
+        try await waitForRelease { releasedContent }
+        await fulfillment(of: [invalidated], timeout: 5.0)
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+    }
+
+    func testControllerReleasedBeforeItShowsCheckoutClearsCallbacksAndReleasesClientOnCachedView() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        var strongClient: ReleasedControllerRecordingClient? = ReleasedControllerRecordingClient()
+        weak var weakClient = strongClient
+        weak var releasedContent: CheckoutWebViewController?
+        var preloadedView: CheckoutWebView?
+        do {
+            let released = CheckoutViewController(checkout: checkoutURL, client: strongClient)
+            releasedContent = released.topViewController as? CheckoutWebViewController
+            preloadedView = releasedContent?.checkoutView
+            let view = try XCTUnwrap(preloadedView)
+            XCTAssertTrue(CheckoutWebView.preloadCache.contains(view))
+            XCTAssertNotNil(view.client)
+            XCTAssertNotNil(view.linkActionProvider)
+            XCTAssertNotNil(view.viewDelegate)
+        }
+
+        try await waitForRelease { releasedContent }
+        try await waitForExpiryTimer(of: CheckoutWebView.preloadCache)
+
+        let view = try XCTUnwrap(preloadedView)
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(view))
+        XCTAssertNil(view.client)
+        XCTAssertNil(view.linkActionProvider)
+        XCTAssertNil(view.viewDelegate)
+
+        deliver(Self.startNotification, to: view)
+        await view.protocolClient.drainPendingNotifications()
+        if let client = strongClient {
+            let received = await client.messages
+            XCTAssertTrue(
+                received.isEmpty,
+                "The idle cached view must not send protocol events to a released controller's client"
+            )
+        }
+
+        strongClient = nil
+        try await waitForRelease("The idle cached view must not keep the released controller's client alive") {
+            weakClient
+        }
+        withExtendedLifetime(preload) {}
+    }
+
+    func testControllerReleasedAfterClearPreloadCleansUpViewForDismissal() async throws {
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let invalidated = expectation(description: "the handle reports the cleared preload")
+        preload.onStateChange = { if $0 == .idle(reason: .invalidated) { invalidated.fulfill() } }
+        var strongClient: ReleasedControllerRecordingClient? = ReleasedControllerRecordingClient()
+        weak var weakClient = strongClient
+        weak var releasedContent: CheckoutWebViewController?
+        var preloadedView: CheckoutWebView?
+        do {
+            let released = CheckoutViewController(checkout: checkoutURL, client: strongClient)
+            releasedContent = released.topViewController as? CheckoutWebViewController
+            preloadedView = releasedContent?.checkoutView
+            ShopifyCheckout.clearPreload()
+            withExtendedLifetime(released) {}
+        }
+
+        try await waitForRelease { releasedContent }
+        await fulfillment(of: [invalidated], timeout: 5.0)
+
+        let view = try XCTUnwrap(preloadedView)
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+        XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+        XCTAssertFalse(view.isBridgeAttached)
+        XCTAssertNil(view.navigationDelegate)
+        XCTAssertNil(view.uiDelegate)
+        XCTAssertNil(view.viewDelegate)
+        XCTAssertNil(view.client)
+        XCTAssertNil(view.linkActionProvider)
+
+        strongClient = nil
+        try await waitForRelease("A dismissed view must not keep the released controller's client alive") {
+            weakClient
+        }
+    }
+
+    func testMissAndSynchronousDismantleInCompletionCallbackPastTheTTLReportsInvalidated() async throws {
+        try await assertDismantleInCompletionCallbackPastTheTTL(missInCallback: false)
+        try await assertDismantleInCompletionCallbackPastTheTTL(missInCallback: true)
+    }
+
+    func testCartCompletedFailureAfterAMissPastTheTTL() async throws {
+        try await assertCartCompletedFailurePastTheTTL(inSecondView: false, expected: .idle(reason: .invalidated))
+        try await assertCartCompletedFailurePastTheTTL(inSecondView: true, expected: .idle(reason: .expired))
+    }
+
+    func testCompletionInASecondControllerAfterAMissPastTheTTLReportsInvalidated() async throws {
+        try await assertCompletionInASecondController(expected: .idle(reason: .invalidated)) {
+            CheckoutViewController(checkout: checkoutURL, delegate: $0)
+        }
+        var light = ShopifyCheckout.configuration
+        light.appearance = .app(.light())
+        try await assertCompletionInASecondController(expected: .idle(reason: .invalidated)) {
+            CheckoutViewController(checkout: checkoutURL, configuration: light, delegate: $0)
+        }
+        try await assertCompletionInASecondController(expected: .idle(reason: .invalidated)) {
+            CheckoutViewController(checkout: checkoutURL, delegate: $0, entryPoint: .acceleratedCheckouts)
+        }
+        let otherCartURL = try XCTUnwrap(URL(string: "https://www.shopify.com?key=other_cart_token"))
+        try await assertCompletionInASecondController(expected: .idle(reason: .expired), afterLateReady: .ready) {
+            CheckoutViewController(checkout: otherCartURL, delegate: $0)
+        }
+    }
+
+    private func assertDismantleInCompletionCallbackPastTheTTL(missInCallback: Bool) async throws {
+        try await withPresentedPreloadPastTTL { preload, controller, _, delegate, view in
+            let beforeCallback = missInCallback ? nil : CheckoutViewController(checkout: checkoutURL)
+            defer { if let beforeCallback { ShopifyCheckout.dismantleUIViewController(beforeCallback, coordinator: ()) } }
+            XCTAssertEqual(CheckoutWebView.preloadCache.hasEntry(), missInCallback)
+            XCTAssertEqual(preload.state, .loading)
+            let completed = expectation(description: "the app receives the completion")
+            delegate.onComplete = {
+                if missInCallback {
+                    ShopifyCheckout.dismantleUIViewController(CheckoutViewController(checkout: self.checkoutURL), coordinator: ())
+                }
+                ShopifyCheckout.dismantleUIViewController(controller, coordinator: ())
+                completed.fulfill()
+            }
+            deliver(Self.completeNotification, to: view)
+            await fulfillment(of: [completed], timeout: 5.0)
+            XCTAssertEqual(preload.state, .idle(reason: .invalidated))
+        }
+    }
+
+    private func assertCartCompletedFailurePastTheTTL(inSecondView: Bool, expected: PreloadState) async throws {
+        try await withPresentedPreloadPastTTL { preload, controller, content, _, view in
+            let second = CheckoutViewController(checkout: checkoutURL)
+            defer { ShopifyCheckout.dismantleUIViewController(second, coordinator: ()) }
+            let (secondContent, secondView) = try loadedCheckout(from: second)
+            XCTAssertFalse(secondView === view)
+            XCTAssertEqual(preload.state, .loading)
+            let failed = expectation(description: "checkout reports failure")
+            (inSecondView ? secondContent : content).onFail = {
+                XCTAssertEqual($0.error.code, .cartCompleted)
+                failed.fulfill()
+            }
+            deliver(Self.cartCompletedErrorNotification, to: inSecondView ? secondView : view)
+            await fulfillment(of: [failed], timeout: 5.0)
+            XCTAssertEqual(preload.state, .loading)
+            ShopifyCheckout.dismantleUIViewController(controller, coordinator: ())
+            XCTAssertEqual(preload.state, expected)
+        }
+    }
+
+    private func assertCompletionInASecondController(
+        expected: PreloadState,
+        afterLateReady: PreloadState = .loading,
+        _ makeSecond: (MockCheckoutDelegate) -> CheckoutViewController
+    ) async throws {
+        try await withPresentedPreloadPastTTL { preload, controller, _, _, view in
+            let secondDelegate = MockCheckoutDelegate()
+            let second = makeSecond(secondDelegate)
+            defer { ShopifyCheckout.dismantleUIViewController(second, coordinator: ()) }
+            let (_, secondView) = try loadedCheckout(from: second)
+            XCTAssertFalse(secondView === view)
+            XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+            XCTAssertEqual(preload.state, .loading)
+            var states: [PreloadState] = []
+            preload.onStateChange = { states.append($0) }
+            let completed = expectation(description: "the app receives the completion of the second checkout")
+            secondDelegate.onComplete = { completed.fulfill() }
+            deliver(Self.completeNotification, to: secondView)
+            deliver(Self.readyNotification, to: view)
+            await fulfillment(of: [completed], timeout: 5.0)
+            await secondView.protocolClient.drainPendingNotifications()
+            XCTAssertEqual(states, afterLateReady == .ready ? [.loading, .ready] : [.loading])
+            ShopifyCheckout.dismantleUIViewController(controller, coordinator: ())
+            XCTAssertEqual(preload.state, expected)
+        }
+    }
+
+    private func withPresentedPreloadPastTTL(
+        _ body: @MainActor (CheckoutPreload, CheckoutViewController, CheckoutWebViewController, MockCheckoutDelegate, CheckoutWebView) async throws -> Void
+    ) async throws {
+        let cache = CheckoutWebView.preloadCache
+        var now = Date()
+        cache.now = { now }
+        defer { cache.now = Date.init }
+        ShopifyCheckout.configure { $0.preloading.enabled = true }
+        let preload = try XCTUnwrap(ShopifyCheckout.preload(checkout: checkoutURL))
+        let delegate = MockCheckoutDelegate()
+        let controller = CheckoutViewController(checkout: checkoutURL, delegate: delegate)
+        let (content, view) = try loadedCheckout(from: controller)
+        XCTAssertTrue(cache.contains(view))
+        now.addTimeInterval(10 * 60)
+        try await body(preload, controller, content, delegate, view)
+    }
+
+    private func loadedCheckout(from controller: CheckoutViewController) throws -> (CheckoutWebViewController, CheckoutWebView) {
+        let content = try XCTUnwrap(controller.topViewController as? CheckoutWebViewController)
+        content.loadViewIfNeeded()
+        return try (content, XCTUnwrap(content.checkoutView))
+    }
+
+    private func deliver(_ body: String, to view: CheckoutWebView) {
+        view.messageIsMainFrame = { _ in true }
+        view.messageRequestURL = { _ in nil }
+        view.userContentController(WKUserContentController(), didReceive: MockScriptMessage(body: body))
+    }
+
+    private static let readyNotification = #"{"jsonrpc":"2.0","method":"ec.ready","id":"r1","params":{"delegate":[]}}"#
+    private static let cartCompletedErrorNotification = #"{"jsonrpc":"2.0","method":"ec.error","params":{"error":{"ucp":{"status":"error","version":"\#(EmbeddedCheckoutProtocol.specVersion)"},"messages":[{"type":"error","code":"cart_completed","content":"Complete","severity":"unrecoverable"}]}}}"#
+
     /// UIKit can release a controller some time after the app drops its last reference.
-    private func waitForRelease(of controller: () -> AnyObject?) async throws {
+    private func waitForRelease(
+        _ message: String = "The app released the first controller",
+        of object: () -> AnyObject?
+    ) async throws {
         let deadline = Date().addingTimeInterval(5)
-        while controller() != nil, Date() < deadline {
+        while object() != nil, Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTAssertNil(controller(), "The app released the first controller")
+        XCTAssertNil(object(), message)
     }
 
     /// A released controller ends its presentation on the main actor after its deinit, and that
@@ -254,6 +502,19 @@ class CheckoutViewControllerTests: XCTestCase {
         }
         XCTAssertTrue(cache.hasActiveExpiryTimer(), "The release of the controller restarts preload expiry")
     }
+
+    private static let startNotification = """
+    {"jsonrpc":"2.0","method":"ec.start","params":{"checkout":{
+      "currency":"USD",
+      "id":"checkout-1",
+      "line_items":[],
+      "links":[{"type":"privacy_policy","url":"https://example.com/privacy"}],
+      "messages":[],
+      "status":"incomplete",
+      "totals":[{"amount":1000,"type":"total"}],
+      "ucp":{"payment_handlers":{},"version":"\(EmbeddedCheckoutProtocol.specVersion)"}
+    }}}
+    """
 
     private static let completeNotification = """
     {"jsonrpc":"2.0","method":"ec.complete","params":{"checkout":{
@@ -547,5 +808,18 @@ class CheckoutConfigurableTests: XCTestCase {
             .title("Instance checkout")
 
         XCTAssertTrue(CheckoutWebView.preloadCache.hasEntry())
+    }
+}
+
+private actor ReleasedControllerRecordingClient: CheckoutCommunicationProtocol {
+    private var receivedMessages: [String] = []
+
+    var messages: [String] {
+        receivedMessages
+    }
+
+    func process(_ message: String) async -> String? {
+        receivedMessages.append(message)
+        return nil
     }
 }

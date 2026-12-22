@@ -5,6 +5,7 @@ module.exports = {
     '<rootDir>/lib/',
     '<rootDir>/build/',
     '<rootDir>/sample/ios/build/',
+    '<rootDir>/test/rct-integration-app/build/',
   ],
   modulePaths: ['<rootDir>/node_modules', '<rootDir>/sample/node_modules'],
   moduleNameMapper: {

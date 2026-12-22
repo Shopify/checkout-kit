@@ -1,4 +1,4 @@
-import {embeddedCheckoutMethods} from '@shopify/embedded-checkout-protocol';
+import {embeddedCheckoutMethods} from '@shopify/embedded-checkout-protocol/methods';
 
 
 export function toProtocolMethod(method: string, additionalMethods: readonly string[] = []): string {

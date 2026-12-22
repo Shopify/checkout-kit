@@ -1,5 +1,18 @@
 # Checkout Kit for React Native changelog
 
+## 4.1.0
+
+### Minor Changes
+
+- Add experimental iOS Swift Package Manager support for React Native's autolinker.
+
+### Patch Changes
+
+- Prevent a crash when updating accelerated checkout configuration from JavaScript.
+- On iOS, `ShopifyCheckout.present()` with a checkout URL that iOS cannot parse, such as an empty string, now calls `onFail` with `sdk_error` and then `onDismiss`, as on Android. Before, it called only `onDismiss`.
+- Fix native builds on React Native 0.77–0.79 where Codegen rejected the checkout and preload event declarations.
+- Refresh wallet availability after a successful configuration change. On Android, deliver the preload invalidation event even when checkout dismisses after the preload is cleared.
+
 ## 4.0.4
 
 ### Patch Changes

@@ -466,10 +466,15 @@ export class ShopifyUniversalCheckout extends HTMLElementBase implements Checkou
     if (!embeddedProtocol.loaded && isEmbeddedProtocolFrame(event.data)) {
       const session = this.#session;
       const presentation = this.#presentation;
+      // A new checkout can reuse the same named window while the module loads.
+      const isCurrent = () => this.#session === session && presentation.isActive();
       embeddedProtocol.load().then(
-        () => this.#handleMessage(event),
         () => {
-          if (this.#session !== session || !presentation.isActive()) return;
+          if (!isCurrent()) return;
+          return this.#handleMessage(event);
+        },
+        () => {
+          if (!isCurrent()) return;
           this.#emitLocalFailure({
             code: "sdk_error",
             message: "Checkout Kit could not load its Embedded Protocol support.",

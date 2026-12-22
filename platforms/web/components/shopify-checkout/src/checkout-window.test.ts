@@ -510,6 +510,7 @@ describe("<shopify-checkout>", () => {
               code: "invalid_url",
               retryable: false,
               isRetry: false,
+              presentation: "window",
             });
           });
         });
@@ -582,6 +583,7 @@ describe("<shopify-checkout>", () => {
               code: "blocked",
               retryable: true,
               isRetry: false,
+              presentation: "window",
             });
             // Should not throw error when popup is blocked
           });
@@ -646,6 +648,7 @@ describe("<shopify-checkout>", () => {
               code: "blocked",
               retryable: true,
               isRetry: true,
+              presentation: "window",
             });
           });
         });

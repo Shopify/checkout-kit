@@ -199,7 +199,7 @@ internal class EmbeddedCheckoutProtocolBridge(
                     handleWindowOpenRequest(message, adapter, presented)
                 }
                 CheckoutProtocol.start.method -> handleStart(message, adapter)
-                CheckoutProtocol.complete.method -> handleComplete(message, adapter)
+                CheckoutProtocol.complete.method -> handleComplete(message, request.params, adapter)
                 CheckoutProtocol.error.method -> handleTerminalError(message, request.params)
                 null -> handleUnsupportedOrMalformedTerminalError(
                     method = request.method,
@@ -253,8 +253,11 @@ internal class EmbeddedCheckoutProtocolBridge(
         composedClient.process(message)
     }
 
-    private fun handleComplete(message: String, adapter: CheckoutEventAdapter?) {
+    private fun handleComplete(message: String, params: JsonElement?, adapter: CheckoutEventAdapter?) {
         log.d(LOG_TAG, "Handling ${CheckoutProtocol.complete.method}: bubbling up.")
+        if (runCatching { CheckoutProtocol.complete.decode(params) }.getOrNull() != null) {
+            CheckoutWebView.markCompleted(view)
+        }
         adapter?.process(message)
         val completionClient = CheckoutProtocol.Client().on(CheckoutProtocol.complete) {
             CheckoutWebView.evictForCompletion(view)
@@ -308,6 +311,7 @@ internal class EmbeddedCheckoutProtocolBridge(
     }
 
     private fun handleTerminalError(message: String, params: JsonElement?) {
+        CheckoutWebView.markFailed(view)
         // Direct protocol subscribers receive the complete terminal ECP payload before lifecycle handling.
         handleClientMessage(CheckoutProtocol.error.method, message)
 

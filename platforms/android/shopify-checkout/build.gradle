@@ -26,6 +26,9 @@ dependencies {
     implementation libs.kotlinx.serialization.json
     implementation libs.androidx.appcompat
     implementation libs.androidx.webkit
+
+    testImplementation libs.kotest.property
+    testImplementation libs.kotlinx.coroutines.test
 }
 
 def protocolDependency = libs.embedded.checkout.protocol.get()

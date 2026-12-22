@@ -49,9 +49,14 @@ import {
   createTelemetry,
   telemetryProtocolMethod,
   type CheckoutKitTelemetry,
+  type TelemetryPresentation,
 } from "@shopify/checkout-kit-core/checkout/telemetry";
 import { CK_VERSION } from "@shopify/checkout-kit-core/checkout/version";
-import { openInlineCheckoutPresentation } from "./experiments/inline";
+import {
+  clearInlineReadyTimeout,
+  openInlineCheckoutPresentation,
+  startInlineReadyTimeout,
+} from "./experiments/inline";
 import type {
   CheckoutAttributes,
   CheckoutMethods,
@@ -172,6 +177,7 @@ export class ShopifyCheckout
   #checkoutComparisonKey?: string;
 
   #presentation?: CheckoutPresentation;
+  #presentationKind?: TelemetryPresentation;
   #opens = 0;
   #dispatchingBlocked = false;
   // Manages the global message event listener for checkout protocol communication
@@ -361,6 +367,7 @@ export class ShopifyCheckout
     const isRetry = this.#presentation?.isActive() === true && !this.#presentation.checkoutWindow;
     const navigationStartedAt = performance.now();
     let presentation: CheckoutPresentation | undefined;
+    let presentationKind: TelemetryPresentation = "window";
     let src: string | undefined;
     const opens = ++this.#opens;
     // The checkout it replaces closes in the step that shows this one, so the overlay stays up
@@ -372,6 +379,9 @@ export class ShopifyCheckout
       // it opens what the element points to now, if it's still on the page.
       if (this.#opens !== opens) return;
       const { target } = this;
+      const isInline = __CHECKOUT_EXPERIMENT_INLINE__ && target === "inline";
+      const currentPresentationKind: TelemetryPresentation = isInline ? "inline" : "window";
+      presentationKind = currentPresentationKind;
       src = this.#srcAsURL({ warnInvalidAppearance: true })?.href;
       if (!src || !this.isConnected) return;
       this.#checkout = undefined;
@@ -379,10 +389,9 @@ export class ShopifyCheckout
       this.#errorIsSourceSpecific = false;
       this.#checkoutComparisonKey = undefined;
       try {
-        const openPresentation =
-          __CHECKOUT_EXPERIMENT_INLINE__ && target === "inline"
-            ? openInlineCheckoutPresentation
-            : openCheckoutPresentation;
+        const openPresentation = isInline
+          ? openInlineCheckoutPresentation
+          : openCheckoutPresentation;
         presentation = openPresentation({
           element: this,
           src,
@@ -396,10 +405,12 @@ export class ShopifyCheckout
           onClose: (error) => {
             // The page may have opened checkout again as the overlay came down for this one.
             if (this.#presentation === presentation) {
+              if (__CHECKOUT_EXPERIMENT_INLINE__) clearInlineReadyTimeout(this);
               this.#navigationStartedAt = undefined;
               this.#recordReadyDuration("not_ready");
               this.#presentation = undefined;
-              if (error) return this.#failToOpen();
+              this.#presentationKind = undefined;
+              if (error) return this.#failToOpen(currentPresentationKind);
             }
             /** @ignore - Events are documented by the class @event tags. */
             if (!error) this.dispatchEvent(new ShopifyCheckoutCloseEvent());
@@ -409,6 +420,7 @@ export class ShopifyCheckout
         return;
       }
       this.#presentation = presentation;
+      this.#presentationKind = currentPresentationKind;
       presentation.show();
     });
     // The page hears what kept checkout from opening once the checkout it replaced has closed and
@@ -422,16 +434,37 @@ export class ShopifyCheckout
         code: "invalid_url",
         retryable: false,
         isRetry: false,
+        presentation: presentationKind,
       });
       this.#emitLocalFailure({ code: "sdk_error", message: "Checkout URL is invalid." });
       return;
     }
-    if (!presentation) return this.#failToOpen();
+    if (!presentation) return this.#failToOpen(presentationKind);
     if (!presentation.isActive()) return;
 
     const { checkoutWindow } = presentation;
     this.#navigationStartedAt = checkoutWindow && this.telemetry ? navigationStartedAt : undefined;
     this.#readyStartedAt = this.#navigationStartedAt;
+
+    if (
+      __CHECKOUT_EXPERIMENT_INLINE__ &&
+      this.#presentationKind === "inline" &&
+      checkoutWindow &&
+      this.telemetry
+    ) {
+      const activePresentation = presentation;
+      startInlineReadyTimeout(this, () => {
+        if (this.#presentation !== activePresentation || !activePresentation.isActive()) return;
+        this.#recorder?.recordError({
+          category: "navigation",
+          stage: "load",
+          code: "timeout",
+          retryable: true,
+          isRetry: false,
+          presentation: "inline",
+        });
+      });
+    }
 
     if (!checkoutWindow) {
       this.#logger.warn("checkout window could not be opened; the browser may have blocked it");
@@ -441,6 +474,7 @@ export class ShopifyCheckout
         code: "blocked",
         retryable: true,
         isRetry,
+        presentation: presentationKind,
       });
       this.#dispatchingBlocked = true;
       this.dispatchEvent(new ShopifyCheckoutBlockedEvent({ code: "popup_blocked" }));
@@ -460,6 +494,7 @@ export class ShopifyCheckout
       milliseconds: performance.now() - startedAt,
       result,
       preloaded: false,
+      presentation: this.#presentationKind,
     });
   }
 
@@ -471,6 +506,7 @@ export class ShopifyCheckout
       milliseconds: performance.now() - startedAt,
       result,
       preloaded: false,
+      presentation: this.#presentationKind,
     });
   }
 
@@ -540,6 +576,7 @@ export class ShopifyCheckout
       this.#recorder?.recordProtocolDecodeError({
         method: "unknown",
         failureType: "serialization",
+        presentation: this.#presentationKind,
       });
       return;
     }
@@ -566,9 +603,11 @@ export class ShopifyCheckout
         this.#recorder?.recordProtocolDecodeError({
           method: telemetryProtocolMethod(method),
           failureType: "params",
+          presentation: this.#presentationKind,
         });
       })
       .on(Event.ready, () => {
+        if (__CHECKOUT_EXPERIMENT_INLINE__) clearInlineReadyTimeout(this);
         this.#recordReadyDuration("ready");
         return {
           ucp: {
@@ -578,6 +617,7 @@ export class ShopifyCheckout
         };
       })
       .on(Event.start, ({ params: { checkout } }) => {
+        if (__CHECKOUT_EXPERIMENT_INLINE__) clearInlineReadyTimeout(this);
         // Web cannot reliably observe cross-origin popup page-finish, so the
         // success duration ends at `ec.start`: checkout is loaded and interactive.
         this.#recordNavigationDuration("success");
@@ -592,6 +632,7 @@ export class ShopifyCheckout
       })
       .on(Event.error, ({ params: { error } }) => {
         const failure = classifyTerminalError(error);
+        if (__CHECKOUT_EXPERIMENT_INLINE__) clearInlineReadyTimeout(this);
         this.#recorder?.recordError({
           category: "protocol",
           stage: "message",
@@ -599,6 +640,7 @@ export class ShopifyCheckout
           reason: failure.reason,
           retryable: false,
           isRetry: false,
+          presentation: this.#presentationKind,
         });
         const failedPresentation = this.#presentation;
         this.#recordNavigationDuration("failure");
@@ -628,13 +670,14 @@ export class ShopifyCheckout
   }
 
   // Checkout couldn't open in its window or show in the overlay, or the element left the page.
-  #failToOpen(): void {
+  #failToOpen(presentation: TelemetryPresentation): void {
     this.#recorder?.recordError({
       category: "navigation",
       stage: "presentation",
       code: "blocked",
       retryable: false,
       isRetry: false,
+      presentation,
     });
     this.#emitLocalFailure({ code: "sdk_error", message: "Checkout could not open." });
   }
@@ -715,6 +758,7 @@ export class ShopifyCheckout
   }
 
   disconnectedCallback(): void {
+    if (__CHECKOUT_EXPERIMENT_INLINE__) clearInlineReadyTimeout(this);
     this.#checkoutProtocolController?.controller.abort();
     this.#checkoutProtocolController = null;
     this.close();
@@ -754,6 +798,7 @@ export class ShopifyCheckout
         if (this.telemetry) {
           if (this.isConnected) this.#recorder?.start();
         } else {
+          if (__CHECKOUT_EXPERIMENT_INLINE__) clearInlineReadyTimeout(this);
           this.#navigationStartedAt = undefined;
           this.#readyStartedAt = undefined;
           const telemetryClient = this.#telemetryClient;

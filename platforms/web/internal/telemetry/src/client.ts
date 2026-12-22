@@ -83,6 +83,9 @@ class DefaultCheckoutKitTelemetry implements CheckoutKitTelemetryClient {
       ...(metric.reason === undefined ? {} : {reason: metric.reason}),
       retryable: metric.retryable,
       is_retry: metric.isRetry ?? false,
+      ...(metric.presentation === undefined
+        ? {}
+        : {presentation: metric.presentation}),
     });
   }
 
@@ -90,6 +93,9 @@ class DefaultCheckoutKitTelemetry implements CheckoutKitTelemetryClient {
     this.#recordCounter('checkout_kit_protocol_decode_error', {
       method: toProtocolMethod(metric.method, this.#protocolMethods),
       failure_type: metric.failureType,
+      ...(metric.presentation === undefined
+        ? {}
+        : {presentation: metric.presentation}),
     });
   }
 
@@ -204,7 +210,13 @@ class DefaultCheckoutKitTelemetry implements CheckoutKitTelemetryClient {
       name,
       value: metric.milliseconds,
       unit: 'ms',
-      attributes: {result: metric.result, preloaded: metric.preloaded},
+      attributes: {
+        result: metric.result,
+        preloaded: metric.preloaded,
+        ...(metric.presentation === undefined
+          ? {}
+          : {presentation: metric.presentation}),
+      },
     });
   }
 

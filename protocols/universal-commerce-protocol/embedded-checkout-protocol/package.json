@@ -15,7 +15,10 @@
       "brace-expansion@5": "5.0.13",
       "source-map-js@1": "1.2.2",
       "moment@2": "2.31.0",
-      "minimatch@10": "11.0.10"
+      "minimatch@10": "11.0.10",
+      "vite@8.3": "8.3.8",
+      "stream-json": "3.7.0",
+      "glob": "14.0.6"
     }
   },
   "scripts": {

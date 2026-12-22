@@ -6,6 +6,7 @@ export type {RecordingMeasurement} from './recording';
 export type {
   CheckoutKitTelemetry,
   TelemetryPlatform,
+  TelemetryPresentation,
   TelemetryProduct,
   TelemetryErrorReason,
   TelemetryProtocolMethod,

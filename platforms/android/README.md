@@ -78,7 +78,7 @@ To add another feature, apply `shopify.android-feature`, set its unique Android 
 
 ## Install
 
-Install Checkout Kit for Android `4.1.1`:
+Install Checkout Kit for Android `4.1.2`:
 
 The checkout event API in `4.0.0-alpha.7` replaces the protocol-client API in `4.0.0-alpha.6`;
 see [the migration guide](#migrating-from-the-protocol-client-prerelease-api) when upgrading.
@@ -87,7 +87,7 @@ see [the migration guide](#migrating-from-the-protocol-client-prerelease-api) wh
 
 ```groovy
 dependencies {
-    implementation "com.shopify:checkout-kit:4.1.1"
+    implementation "com.shopify:checkout-kit:4.1.2"
 }
 ```
 
@@ -97,7 +97,7 @@ dependencies {
 <dependency>
   <groupId>com.shopify</groupId>
   <artifactId>checkout-kit</artifactId>
-  <version>4.1.1</version>
+  <version>4.1.2</version>
 </dependency>
 ```
 

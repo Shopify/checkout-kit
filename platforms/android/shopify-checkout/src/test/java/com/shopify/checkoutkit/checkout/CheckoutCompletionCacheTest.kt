@@ -2,7 +2,9 @@ package com.shopify.checkoutkit.checkout
 import android.os.Handler
 import android.os.Looper
 import android.webkit.WebView
+import android.widget.RelativeLayout
 import androidx.activity.ComponentActivity
+import androidx.core.view.children
 import com.shopify.checkoutkit.internal.protocol.CheckoutProtocol
 import com.shopify.checkoutkit.internal.protocol.EmbeddedCheckoutProtocolBridge
 import com.shopify.checkoutkit.internal.telemetry.CheckoutTelemetry
@@ -260,6 +262,70 @@ class CheckoutCompletionCacheTest {
         assertThat(shadowOf(nextPreload()).wasDestroyCalled()).isFalse()
     }
 
+    @Test
+    fun `dismissing and presenting again after protocol-thread completion does not reuse the completed view while main queue is held`() {
+        val transport = ProtocolThreadTransport()
+        val (completedView, states) = preloadObserved(transport)
+        val firstCheckout = ShopifyCheckout.create(checkoutUrl, activity, transport) {}.also(checkouts::add)
+        shadowOf(Looper.getMainLooper()).idle()
+        transport.receiveOnProtocolThread(completionMessage)
+        firstCheckout.destroy()
+        assertCompletedViewNotReused(completedView, states)
+    }
+
+    @Test
+    fun `dismissing and presenting again inside onCheckoutCompleted does not reuse the completed view`() {
+        val transport = ProtocolThreadTransport()
+        val (completedView, states) = preloadObserved(transport)
+        lateinit var first: ShopifyCheckout
+        var reopened: ShopifyCheckout? = null
+        first = ShopifyCheckout.create(checkoutUrl, activity, transport) {
+            onComplete {
+                first.destroy()
+                reopened = ShopifyCheckout.create(checkoutUrl, activity, FakeWebMessageTransport()) {}.also(checkouts::add)
+            }
+        }.also(checkouts::add)
+        shadowOf(Looper.getMainLooper()).idle()
+        transport.receiveOnProtocolThread(completionMessage)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertCompletedViewNotReused(completedView, states, requireNotNull(reopened))
+    }
+
+    @Test
+    fun `presenting a background preload after protocol-thread completion does not reuse it while main queue is held`() {
+        val transport = ProtocolThreadTransport()
+        val (completedView, states) = preloadObserved(transport)
+        transport.receiveOnProtocolThread(completionMessage)
+        assertCompletedViewNotReused(completedView, states)
+    }
+
+    @Test
+    fun `presenting after protocol-thread completion does not reuse a same-checkout replacement while main queue is held`() {
+        val transport = ProtocolThreadTransport()
+        val firstCheckout = presentPreloadedCheckout(transport)
+        val (replacement, replacementStates) = preloadObserved(FakeWebMessageTransport())
+        transport.receiveOnProtocolThread(completionMessage)
+        firstCheckout.destroy()
+        assertCompletedViewNotReused(replacement, replacementStates)
+    }
+
+    private fun preloadObserved(transport: WebMessageTransport): Pair<CheckoutWebView, List<PreloadState>> {
+        val states = mutableListOf<PreloadState>()
+        CheckoutService.preload(checkoutUrl, activity, transport) { states += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        return requireNotNull(CheckoutWebView.cachedPreloadViewForTesting()).also(views::add) to states
+    }
+
+    private fun assertCompletedViewNotReused(completed: CheckoutWebView, states: List<PreloadState>, reopened: ShopifyCheckout? = null) {
+        val opened = reopened ?: ShopifyCheckout.create(checkoutUrl, activity, FakeWebMessageTransport()) {}
+        checkouts.add(opened)
+        assertThat(opened.currentWebView()).isNotSameAs(completed)
+        assertThat(shadowOf(completed).wasDestroyCalled()).isTrue()
+        assertThat(CheckoutWebView.cachedPreloadViewForTesting()).isNull()
+        assertThat(states).containsExactly(PreloadState.Loading, PreloadState.Idle(PreloadState.IdleReason.Invalidated))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     /** Preloads [checkoutUrl] and shows it in app-hosted checkout, as a merchant does through the public API. */
     private fun presentPreloadedCheckout(transport: WebMessageTransport): ShopifyCheckout {
         val preloaded = preloadThroughService(checkoutUrl, transport)
@@ -331,8 +397,9 @@ class CheckoutCompletionCacheTest {
      * holds the main queue. That thread handles messages in order, so the reply to a probe request
      * sent after a message shows that the message was handled.
      */
-    private class ProtocolThreadTransport(
+    internal class ProtocolThreadTransport(
         private val transport: FakeWebMessageTransport = FakeWebMessageTransport(),
+        private val sourceOrigin: String = CHECKOUT_ORIGIN,
     ) : WebMessageTransport by transport {
         private val replies = LinkedBlockingQueue<String>()
 
@@ -341,8 +408,8 @@ class CheckoutCompletionCacheTest {
         }
 
         fun receiveOnProtocolThread(message: String) {
-            transport.dispatchMessage(message, sourceOrigin = CHECKOUT_ORIGIN)
-            transport.dispatchMessage(PROBE_REQUEST, sourceOrigin = CHECKOUT_ORIGIN)
+            transport.dispatchMessage(message, sourceOrigin = sourceOrigin)
+            transport.dispatchMessage(PROBE_REQUEST, sourceOrigin = sourceOrigin)
             val reply = checkNotNull(replies.poll(PROTOCOL_THREAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
                 "The protocol thread did not reply."
             }
@@ -369,3 +436,6 @@ class CheckoutCompletionCacheTest {
         }
     """.trimIndent()
 }
+
+internal fun ShopifyCheckout.currentWebView(): CheckoutWebView =
+    findViewById<RelativeLayout>(R.id.checkout_container).children.first { it is CheckoutWebView } as CheckoutWebView

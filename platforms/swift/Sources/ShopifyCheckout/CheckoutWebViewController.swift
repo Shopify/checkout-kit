@@ -71,20 +71,37 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
 
     // MARK: Initializers
 
-    public init(checkoutURL url: URL, configuration: Configuration = ShopifyCheckout.configuration, delegate: (any CheckoutDelegate)? = nil, client: (any CheckoutCommunicationProtocol)? = nil, entryPoint: MetaData.EntryPoint? = nil) {
+    convenience init(checkoutURL url: URL, configuration: Configuration = ShopifyCheckout.configuration, delegate: (any CheckoutDelegate)? = nil, client: (any CheckoutCommunicationProtocol)? = nil, entryPoint: MetaData.EntryPoint? = nil) {
+        self.init(preparingCheckout: url, configuration: configuration)
+        loadCheckoutView(delegate: delegate, client: client, entryPoint: entryPoint)
+    }
+
+    /// Prepare the root without consulting the preload cache. Its observer can call present() again.
+    init(preparingCheckout url: URL, configuration: Configuration) {
         checkoutURL = url
         self.configuration = configuration
         colorScheme = configuration.appearance.effectiveColorScheme
-        self.delegate = delegate
 
-        let checkoutView = CheckoutWebView.for(checkout: url, entryPoint: entryPoint)
+        super.init(nibName: nil, bundle: nil)
+
+        overrideUserInterfaceStyle = colorScheme.userInterfaceStyle
+        title = configuration.title
+        navigationItem.rightBarButtonItem = closeBarButtonItem
+
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: CheckoutWebViewController, _) in
+                controller.navigationItem.rightBarButtonItem = controller.closeBarButtonItem
+            }
+        }
+    }
+
+    func loadCheckoutView(delegate: (any CheckoutDelegate)?, client: (any CheckoutCommunicationProtocol)?, entryPoint: MetaData.EntryPoint?) {
+        self.delegate = delegate
+        let checkoutView = CheckoutWebView.for(checkout: checkoutURL, entryPoint: entryPoint)
         checkoutView.applyColorScheme(colorScheme)
         checkoutView.translatesAutoresizingMaskIntoConstraints = false
         checkoutView.scrollView.contentInsetAdjustmentBehavior = .automatic
         self.checkoutView = checkoutView
-
-        super.init(nibName: nil, bundle: nil)
-
         checkoutView.beginPresentation(by: self)
 
         checkoutView.linkActionProvider = { [weak self] link in
@@ -93,20 +110,13 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
         }
 
         checkoutView.client = CheckoutEventAdapter(base: client, sink: self)
-
-        overrideUserInterfaceStyle = colorScheme.userInterfaceStyle
-        title = configuration.title
-
-        navigationItem.rightBarButtonItem = closeBarButtonItem
-
         checkoutView.viewDelegate = self
 
-        view.backgroundColor = colorScheme.color { $0.webViewBackgroundColor }
-
-        if #available(iOS 17.0, *) {
-            registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (controller: CheckoutWebViewController, _) in
-                controller.navigationItem.rightBarButtonItem = controller.closeBarButtonItem
-            }
+        // The app may have accessed the root's view from the preload callback.
+        if isViewLoaded {
+            attachCheckoutView(checkoutView)
+        } else {
+            loadViewIfNeeded()
         }
     }
 
@@ -140,9 +150,13 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
 
     override public func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = colorScheme.color { $0.webViewBackgroundColor }
+        if let checkoutView {
+            attachCheckoutView(checkoutView)
+        }
+    }
 
-        guard let checkoutView else { return }
-
+    private func attachCheckoutView(_ checkoutView: CheckoutWebView) {
         view.addSubview(checkoutView)
         NSLayoutConstraint.activate([
             checkoutView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -278,13 +292,8 @@ class CheckoutWebViewController: UIViewController, UIAdaptivePresentationControl
         checkoutView?.recordReadyDurationForDismissal()
         checkoutView?.isPresented = false
 
-        if let checkoutView, CheckoutWebView.preloadCache.retainAfterPresentation(checkoutView) {
-            checkoutView.viewDelegate = nil
-            checkoutView.client = nil
-            checkoutView.linkActionProvider = nil
-            checkoutView.removeFromSuperview()
-        } else {
-            checkoutView?.cleanUpForDismissal()
+        if let checkoutView {
+            CheckoutWebView.preloadCache.presentationDidEnd(for: checkoutView)
         }
 
         checkoutView = nil
@@ -323,6 +332,11 @@ extension CheckoutWebViewController: CheckoutEventSink {
 
     func checkoutDidComplete(_ checkout: Checkout) {
         didComplete = true
+        // The app's callbacks can open another checkout or dismantle this one before the kit's
+        // completion handler runs. Mark completion on the view and any held state first.
+        if let checkoutView {
+            CheckoutWebView.preloadCache.checkoutDidComplete(in: checkoutView)
+        }
         let event = CheckoutCompleteEvent(checkout: checkout)
         onComplete?(event)
         delegate?.checkoutDidComplete(event)

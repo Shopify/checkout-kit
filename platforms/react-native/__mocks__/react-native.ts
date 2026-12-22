@@ -41,6 +41,10 @@ const requireNativeComponent = (..._args: any[]) => {
 
 const codegenNativeComponent = requireNativeComponent;
 
+const NativeComponentRegistry = {
+  get: (name: string) => requireNativeComponent(name),
+};
+
 const StyleSheet = {
   flatten: jest.fn(style => style),
 };
@@ -121,6 +125,7 @@ module.exports = {
   UIManager,
   requireNativeComponent,
   codegenNativeComponent,
+  NativeComponentRegistry,
   TurboModuleRegistry: {
     getEnforcing: jest.fn((name: string) => {
       if (name === 'ShopifyCheckoutKit') {

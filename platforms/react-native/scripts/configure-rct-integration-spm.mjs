@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import {readFileSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 
@@ -327,11 +327,93 @@ function findOrCreateFrameworksPhase(text, testTargetUuid, testTargetName) {
   return {text: updated, phaseUuid};
 }
 
+function tokenizeXcconfigList(value) {
+  const tokens = [];
+  for (const match of value.matchAll(/"((?:\\.|[^"\\])*)"|(\S+)/g)) {
+    tokens.push(match[1] !== undefined ? match[1].replace(/\\(["\\])/g, '$1') : match[2]);
+  }
+  return tokens;
+}
+
+function parseRnSpmXcconfig(xcconfigText, configName) {
+  const scalarsByKey = new Map();
+  let rnLdFlags = [];
+  let rnFrameworkSearchPaths = [];
+
+  for (const rawLine of xcconfigText.split(/\r?\n/)) {
+    const line = rawLine.replace(/\/\/.*$/, '').trim();
+    if (!line || line.startsWith('#')) continue;
+    const match = /^([A-Za-z0-9_]+(?:\[[^\]]+\])*)\s*=\s*(.+)$/.exec(line);
+    if (!match) continue;
+
+    let key = match[1];
+    const value = match[2].trim();
+
+    const configMatch = /\[config=([^\]]+)\]/.exec(key);
+    if (configMatch) {
+      if (configMatch[1] !== configName) continue;
+      key = key.replace(/\[config=[^\]]+\]/, '');
+    }
+
+    if (key === 'OTHER_LDFLAGS') {
+      rnLdFlags = tokenizeXcconfigList(value).filter(
+        token => token.startsWith('$(RN_SPM_') && token.endsWith('_BINARY)'),
+      );
+      continue;
+    }
+
+    if (key === 'FRAMEWORK_SEARCH_PATHS') {
+      rnFrameworkSearchPaths = tokenizeXcconfigList(value).filter(
+        token => token.startsWith('$(RN_SPM_') && token.endsWith('_SEARCH_PATH)'),
+      );
+      continue;
+    }
+
+    if (key.startsWith('RN_SPM_')) {
+      scalarsByKey.set(key, {
+        rawKey: quoteIfNeeded(key),
+        rawValue: quoteIfNeeded(value),
+      });
+    }
+  }
+
+  return {
+    scalars: [...scalarsByKey.values()],
+    rnLdFlags,
+    rnFrameworkSearchPaths,
+  };
+}
+
+function resolveAppXcconfigPath(pbxprojText, xcodeprojPath, appTargetName) {
+  const projectDir = dirname(resolve(xcodeprojPath));
+  const defaultPath = join(projectDir, 'ReactNativeSPM', 'ReactNativeSPM.xcconfig');
+  try {
+    const appTargetUuid = findNativeTargetUuid(pbxprojText, appTargetName);
+    const appConfigs = getBuildConfigsByName(pbxprojText, appTargetUuid);
+    for (const configUuid of appConfigs.values()) {
+      const cfgBlock = findBlock(pbxprojText, configUuid);
+      const refMatch = cfgBlock?.body.match(/\bbaseConfigurationReference\s*=\s*([0-9A-Fa-f]{24})/);
+      if (!refMatch) continue;
+      const refBlock = findBlock(pbxprojText, refMatch[1]);
+      const pathMatch = refBlock?.body.match(/\bpath\s*=\s*([^;]+);/);
+      if (!pathMatch) continue;
+      const candidate = resolve(projectDir, unquote(pathMatch[1]));
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Fall back to the default ReactNativeSPM path below.
+  }
+  return existsSync(defaultPath) ? defaultPath : null;
+}
+
 export function configureRctIntegrationSpm(pbxprojText, options) {
   const {
     appTargetName = 'RCTIntegrationApp',
     testTargetName = 'RCTIntegrationAppTests',
     localSdkPath = null,
+    xcconfigText = null,
   } = options;
 
   let text = pbxprojText;
@@ -387,30 +469,41 @@ export function configureRctIntegrationSpm(pbxprojText, options) {
 
   // 2. Mirror RN_SPM_* dynamic framework link settings from the host app target onto
   //    the test target so direct references to React.framework (e.g. RCTComponentData)
-  //    link cleanly under two-level namespaces.
+  //    link cleanly under two-level namespaces. React Native 0.89 writes these into
+  //    ReactNativeSPM/ReactNativeSPM.xcconfig rather than inline in project.pbxproj, so
+  //    read from xcconfigText when provided and merge with any inline target settings.
   const appConfigs = getBuildConfigsByName(text, appTargetUuid);
   const testConfigs = getBuildConfigsByName(text, testTargetUuid);
   for (const [configName, testConfigUuid] of testConfigs) {
     const appConfigUuid = appConfigs.get(configName);
     if (!appConfigUuid) continue;
     const appSettings = extractBuildSettingsBody(text, appConfigUuid);
-    const scalars = [];
+    const xcconfig = xcconfigText ? parseRnSpmXcconfig(xcconfigText, configName) : null;
+    const scalarsByRawKey = new Map();
+    for (const entry of xcconfig?.scalars ?? []) {
+      scalarsByRawKey.set(entry.rawKey, entry);
+    }
     for (const match of appSettings.body.matchAll(
       /^[ \t]*("(?:\\.|[^"\\])*"|[A-Za-z0-9_]+)\s*=\s*([^;\n]+);/gm,
     )) {
       const rawKey = match[1].trim();
       if (!unquote(rawKey).startsWith('RN_SPM_')) continue;
-      scalars.push({rawKey, rawValue: match[2].trim()});
+      scalarsByRawKey.set(rawKey, {rawKey, rawValue: match[2].trim()});
     }
-    const rnLdFlags = extractArrayValues(appSettings.body, 'OTHER_LDFLAGS').filter(
+    const inlineLdFlags = extractArrayValues(appSettings.body, 'OTHER_LDFLAGS').filter(
       value => value.startsWith('$(RN_SPM_') && value.endsWith('_BINARY)'),
     );
-    const rnFrameworkSearchPaths = extractArrayValues(
+    const inlineFrameworkSearchPaths = extractArrayValues(
       appSettings.body,
       'FRAMEWORK_SEARCH_PATHS',
     ).filter(value => value.startsWith('$(RN_SPM_') && value.endsWith('_SEARCH_PATH)'));
 
-    text = mergeBuildSettingsIntoConfig(text, testConfigUuid, scalars, {
+    const rnLdFlags = [...new Set([...(xcconfig?.rnLdFlags ?? []), ...inlineLdFlags])];
+    const rnFrameworkSearchPaths = [
+      ...new Set([...(xcconfig?.rnFrameworkSearchPaths ?? []), ...inlineFrameworkSearchPaths]),
+    ];
+
+    text = mergeBuildSettingsIntoConfig(text, testConfigUuid, [...scalarsByRawKey.values()], {
       OTHER_LDFLAGS: rnLdFlags,
       FRAMEWORK_SEARCH_PATHS: rnFrameworkSearchPaths,
     });
@@ -460,10 +553,17 @@ function main() {
 
   const pbxprojPath = join(values.xcodeproj, 'project.pbxproj');
   const original = readFileSync(pbxprojPath, 'utf8');
+  const xcconfigPath = resolveAppXcconfigPath(
+    original,
+    values.xcodeproj,
+    values['app-target'],
+  );
+  const xcconfigText = xcconfigPath ? readFileSync(xcconfigPath, 'utf8') : null;
   const updated = configureRctIntegrationSpm(original, {
     appTargetName: values['app-target'],
     testTargetName: values['test-target'],
     localSdkPath: values['local-sdk-path'] ?? null,
+    xcconfigText,
   });
   writeFileSync(pbxprojPath, updated, 'utf8');
 }

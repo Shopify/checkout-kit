@@ -3,9 +3,10 @@
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -29,6 +30,43 @@ async function filesUnder(dir: string): Promise<string[]> {
   return entries
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name).slice(dir.length + 1));
+}
+
+// Strings only Portable Wallets' own runtime bundle contains.
+const PW_BUNDLE_MARKERS = [
+  "error-analytics-production.shopifysvc.com",
+  "monorail-edge.shopifysvc.com",
+];
+
+function staticModuleSpecifiers(filePath: string, code: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    code,
+    ts.ScriptTarget.ESNext,
+    false,
+    ts.ScriptKind.JS,
+  );
+  const specifiers: string[] = [];
+  for (const statement of sourceFile.statements) {
+    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+      specifiers.push(statement.moduleSpecifier.text);
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
+    ) {
+      specifiers.push(statement.moduleSpecifier.text);
+    }
+  }
+  return specifiers;
+}
+
+async function sourceMapPaths(mapPath: string): Promise<string[]> {
+  const map = JSON.parse(await readFile(mapPath, "utf8")) as { sources: string[] };
+  const mapDir = dirname(mapPath);
+  return map.sources.map((source) =>
+    relative(packageRoot, resolve(mapDir, source)).replaceAll("\\", "/"),
+  );
 }
 
 // Native ESM preserves relative imports and uses a fresh registry for each test.
@@ -127,12 +165,19 @@ describe("built distributions", () => {
     const channelDir = join(fixture, prefix);
     await mkdir(channelDir, { recursive: true });
     await cp(join(cdnDistDir, "checkout-kit.js"), join(channelDir, "checkout-kit.js"));
-    await cp(join(cdnDistDir, "assets"), join(channelDir, "assets"), { recursive: true });
+    await cp(join(cdnDistDir, "assets", component), join(channelDir, "assets", component), {
+      recursive: true,
+    });
 
-    // Only this channel's artifacts are present, so imports into the npm
-    // output or another CDN channel would fail.
+    // Only this channel's loader and this component's chunk are present, so importing a sibling
+    // component, a shared chunk, the npm output, or another CDN channel would fail.
     const loaderUrl = pathToFileURL(join(channelDir, "checkout-kit.js")).href;
     const result = runWithBrowser(`
+      const fetchCalls = [];
+      globalThis.fetch = async (input) => {
+        fetchCalls.push(String(input));
+        throw new Error("Unexpected network fetch during loadComponents()");
+      };
       const api = await import(${JSON.stringify(loaderUrl)});
       const { loadComponents, version } = api;
       const name = ${JSON.stringify(component)};
@@ -143,15 +188,84 @@ describe("built distributions", () => {
       const registered = customElements.get(name) !== undefined;
       const siblings = ${JSON.stringify(cdnComponents)}.filter((sibling) => sibling !== name);
       const siblingRegistered = siblings.some((sibling) => customElements.get(sibling) !== undefined);
-      return { version, registeredBefore, registered, siblingRegistered, exports: Object.keys(api).sort() };
+      return { version, registeredBefore, registered, siblingRegistered, fetchCalls, exports: Object.keys(api).sort() };
     `);
     expect(result).toEqual({
       version: expect.stringMatching(/^\d+\.\d+\.\d+/),
       registeredBefore: false,
       registered: true,
       siblingRegistered: false,
+      fetchCalls: [],
       exports: ["loadComponents", "supportedComponents", "version"],
     });
+  });
+
+  it("keeps the CDN loader free of component and internal runtime code", async () => {
+    const loaderPath = join(cdnDistDir, "checkout-kit.js");
+    const loaderCode = await readFile(loaderPath, "utf8");
+    expect(staticModuleSpecifiers(loaderPath, loaderCode)).toEqual([]);
+    expect(await sourceMapPaths(`${loaderPath}.map`)).toEqual(["src/cdn-loader.ts"]);
+  });
+
+  async function cdnChunk(component: string) {
+    const chunkDir = join(cdnDistDir, "assets", component);
+    const entries = await readdir(chunkDir);
+    const jsFiles = entries.filter((entry) => entry.endsWith(".js"));
+    const mapFiles = entries.filter((entry) => entry.endsWith(".js.map"));
+    expect(jsFiles).toHaveLength(1);
+    const [chunkFile] = jsFiles;
+    if (chunkFile === undefined) throw new Error(`Missing CDN chunk for ${component}`);
+    expect(mapFiles).toEqual([`${chunkFile}.map`]);
+
+    const chunkPath = join(chunkDir, chunkFile);
+    return {
+      chunkPath,
+      code: await readFile(chunkPath, "utf8"),
+      sources: await sourceMapPaths(`${chunkPath}.map`),
+    };
+  }
+
+  it.each(cdnComponents)(
+    "keeps the %s CDN chunk self-contained and isolated from sibling components",
+    async (component) => {
+      const { chunkPath, code, sources } = await cdnChunk(component);
+      expect(staticModuleSpecifiers(chunkPath, code)).toEqual([]);
+      expect(sources.some((source) => source.startsWith(`components/${component}/src/`))).toBe(
+        true,
+      );
+      expect(sources).not.toContain("src/cdn-loader.ts");
+      for (const sibling of cdnComponents.filter((candidate) => candidate !== component)) {
+        expect(sources.filter((source) => source.startsWith(`components/${sibling}/`))).toEqual([]);
+      }
+      for (const marker of PW_BUNDLE_MARKERS) {
+        expect(code).not.toContain(marker);
+      }
+      expect(code).not.toContain("[Checkout Kit telemetry]");
+    },
+  );
+
+  it("keeps accelerated checkout buttons isolated from checkout host internals and other chunks free of Portable Wallets references", async () => {
+    const wallets = await cdnChunk("shopify-accelerated-checkout-buttons");
+    expect(
+      wallets.sources.filter((source) => source.startsWith("internal/embedded-host/")),
+    ).toEqual([]);
+    expect(wallets.sources).not.toContain("internal/core/checkout/src/checkout-element.ts");
+    expect(
+      wallets.sources.filter(
+        (source) =>
+          source.includes("embedded-checkout-protocol/") &&
+          !source.endsWith("/src/generated/ProtocolMethods.ts"),
+      ),
+    ).toEqual([]);
+
+    const nonWalletChunks = await Promise.all(
+      cdnComponents
+        .filter((component) => component !== "shopify-accelerated-checkout-buttons")
+        .map(async (component) => ({ component, ...(await cdnChunk(component)) })),
+    );
+    for (const { code } of nonWalletChunks) {
+      expect(code).not.toContain("portable-wallets");
+    }
   });
 
   async function distributionUrls() {

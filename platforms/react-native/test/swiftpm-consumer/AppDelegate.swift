@@ -29,10 +29,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 }
 
 final class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
-    override func sourceURL(for _: RCTBridge) -> URL? {
-        bundleURL()
-    }
-
     override func bundleURL() -> URL? {
         Bundle.main.url(forResource: "main", withExtension: "jsbundle")
     }

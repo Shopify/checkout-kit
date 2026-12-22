@@ -64,7 +64,7 @@ public class RCTShopifyCheckoutKit: NSObject {
         MainActor.assumeIsolated(work)
     }
 
-    @objc func constantsToExport() -> [AnyHashable: Any]! {
+    @objc func constantsToExport() -> [AnyHashable: Any] {
         return [
             "version": ShopifyCheckoutKit.version,
             // Surfaced so the JS layer can verify the SDK lifecycle event set
@@ -73,7 +73,7 @@ public class RCTShopifyCheckoutKit: NSObject {
         ]
     }
 
-    @objc func getConstants() -> [AnyHashable: Any]! {
+    @objc func getConstants() -> [AnyHashable: Any] {
         return constantsToExport()
     }
 

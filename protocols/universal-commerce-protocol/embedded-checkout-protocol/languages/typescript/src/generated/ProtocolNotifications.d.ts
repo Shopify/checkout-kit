@@ -128,5 +128,4 @@ export type RequestDescriptors = {
     [K in keyof typeof checkoutProtocolRequestCatalog]: RequestDescriptor<RequestMessage<(typeof checkoutProtocolRequestCatalog)[K], CheckoutProtocolRequestParams[(typeof checkoutProtocolRequestCatalog)[K]]>, CheckoutProtocolRequestResults[(typeof checkoutProtocolRequestCatalog)[K]]>;
 };
 export declare const requestDescriptors: RequestDescriptors;
-export declare const embeddedCheckoutMethods: ReadonlySet<string>;
-export {};
+export { embeddedCheckoutMethods } from './ProtocolMethods';

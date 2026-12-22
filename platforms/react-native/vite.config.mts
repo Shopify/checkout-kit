@@ -30,6 +30,29 @@ export default defineConfig(async () => ({
       })),
       enforce: 'pre',
     },
+    {
+      name: 'compat-codegen-view-config-imports',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!/\/internal\/core\/src\/specs\/.*NativeComponent\.ts$/.test(id)) {
+          return null;
+        }
+        // @react-native/codegen 0.89 imports NativeComponentRegistry from
+        // 'react-native' (absent on RN 0.77) and ConditionallyIgnoredEventHandlers
+        // from 'react-native/unstable-internals-do-not-use' (absent on RN <= 0.88).
+        // The Libraries/NativeComponent/* modules resolve across RN 0.77-0.89.
+        const rewritten = code
+          .replace(
+            /\b(?:const|let|var)\s*\{\s*NativeComponentRegistry\s*\}\s*=\s*require\(\s*['"]react-native['"]\s*\);?/,
+            "const NativeComponentRegistry = require('react-native/Libraries/NativeComponent/NativeComponentRegistry');",
+          )
+          .replace(
+            /\b(?:const|let|var)\s*\{\s*ConditionallyIgnoredEventHandlers\s*\}\s*=\s*require\(\s*['"]react-native\/unstable-internals-do-not-use['"]\s*\);?/,
+            "const {ConditionallyIgnoredEventHandlers} = require('react-native/Libraries/NativeComponent/ViewConfigIgnore');",
+          );
+        return rewritten === code ? null : {code: rewritten, map: null};
+      },
+    },
     dts({
       tsconfigPath: resolve(root, 'tsconfig.build.json'),
       rollupTypes: true,

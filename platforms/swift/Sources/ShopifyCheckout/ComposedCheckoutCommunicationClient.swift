@@ -33,6 +33,9 @@ final class ComposedCheckoutCommunicationClient: CheckoutCommunicationProtocol {
     /// The newest notification that waits or runs.
     private var lastNotificationTask: Task<Void, Never>?
 
+    /// Notifications and actions ordered after them that are waiting or running.
+    private var pendingNotificationCount = 0
+
     init(merchant: (any CheckoutCommunicationProtocol)? = nil, defaults: [String: DefaultClientBinding]) {
         self.merchant = merchant
         self.defaults = defaults
@@ -69,11 +72,35 @@ final class ComposedCheckoutCommunicationClient: CheckoutCommunicationProtocol {
         if let method = Self.method(message), CheckoutProtocol.requestMethods.contains(method) {
             Task { await operation() }
         } else {
-            let previousNotification = lastNotificationTask
-            lastNotificationTask = Task {
-                await previousNotification?.value
-                await operation()
+            enqueue(operation)
+        }
+    }
+
+    /// Runs `action` now if no notification is pending, or after pending notifications in order.
+    func afterPendingNotifications(_ action: @escaping @MainActor @Sendable () -> Void) {
+        guard pendingNotificationCount > 0 else {
+            action()
+            return
+        }
+        enqueue { action() }
+    }
+
+    func drainPendingNotifications() async {
+        while pendingNotificationCount > 0, let task = lastNotificationTask {
+            await task.value
+        }
+    }
+
+    private func enqueue(_ work: @escaping @MainActor @Sendable () async -> Void) {
+        let previous = lastNotificationTask
+        pendingNotificationCount += 1
+        lastNotificationTask = Task { [self] in
+            defer {
+                pendingNotificationCount -= 1
+                if pendingNotificationCount == 0 { lastNotificationTask = nil }
             }
+            await previous?.value
+            await work()
         }
     }
 

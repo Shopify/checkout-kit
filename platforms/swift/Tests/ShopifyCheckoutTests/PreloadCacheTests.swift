@@ -1,5 +1,6 @@
 import EmbeddedCheckoutProtocol
 @testable import ShopifyCheckoutKit
+import UIKit
 import WebKit
 import XCTest
 
@@ -282,6 +283,81 @@ class PreloadCacheTests: XCTestCase {
 
         XCTAssertTrue(CheckoutWebView.preloadCache.retainAfterPresentation(entry))
         XCTAssertTrue(CheckoutWebView.preloadCache.hasActiveExpiryTimer())
+    }
+
+    func test_PresentationDidEndWhenRetainingViewClearsPresentationCallbacks() {
+        let entry = storeCacheEntry()
+        let key = PreloadKey(url: url, entryPoint: nil)
+        XCTAssertIdentical(CheckoutWebView.preloadCache.view(for: key), entry)
+        let parent = UIView()
+        parent.addSubview(entry)
+        let delegate = MockCheckoutWebViewDelegate()
+        entry.viewDelegate = delegate
+        entry.client = MockBridgeClient()
+        entry.linkActionProvider = { _ in .handled }
+
+        CheckoutWebView.preloadCache.presentationDidEnd(for: entry)
+
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(entry))
+        XCTAssertTrue(CheckoutWebView.preloadCache.hasActiveExpiryTimer())
+        XCTAssertNil(entry.viewDelegate)
+        XCTAssertNil(entry.client)
+        XCTAssertNil(entry.linkActionProvider)
+        XCTAssertNil(entry.superview)
+        XCTAssertTrue(entry.isBridgeAttached)
+        withExtendedLifetime(delegate) {}
+    }
+
+    func test_PresentationDidEndWhenNotRetainingViewCleansUpViewForDismissal() {
+        let entry = storeCacheEntry()
+        let key = PreloadKey(url: url, entryPoint: nil)
+        XCTAssertIdentical(CheckoutWebView.preloadCache.view(for: key), entry)
+        entry.isPresented = true
+        let parent = UIView()
+        parent.addSubview(entry)
+        let delegate = MockCheckoutWebViewDelegate()
+        entry.viewDelegate = delegate
+        entry.client = MockBridgeClient()
+        entry.linkActionProvider = { _ in .handled }
+        CheckoutWebView.preloadCache.evict(with: .idle(reason: .invalidated))
+        XCTAssertTrue(entry.isBridgeAttached)
+
+        entry.isPresented = false
+        CheckoutWebView.preloadCache.presentationDidEnd(for: entry)
+
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+        XCTAssertNil(entry.viewDelegate)
+        XCTAssertNil(entry.client)
+        XCTAssertNil(entry.linkActionProvider)
+        XCTAssertNil(entry.navigationDelegate)
+        XCTAssertNil(entry.uiDelegate)
+        XCTAssertNil(entry.superview)
+        XCTAssertFalse(entry.isBridgeAttached)
+        withExtendedLifetime(delegate) {}
+    }
+
+    func test_PresentationDidEndWhenViewIsPresentedAgainKeepsCurrentPresentationCallbacks() {
+        let entry = storeCacheEntry()
+        let key = PreloadKey(url: url, entryPoint: nil)
+        XCTAssertIdentical(CheckoutWebView.preloadCache.view(for: key), entry)
+        entry.isPresented = true
+        defer { entry.isPresented = false }
+        let parent = UIView()
+        parent.addSubview(entry)
+        let delegate = MockCheckoutWebViewDelegate()
+        entry.viewDelegate = delegate
+        entry.client = MockBridgeClient()
+        entry.linkActionProvider = { _ in .handled }
+
+        CheckoutWebView.preloadCache.presentationDidEnd(for: entry)
+
+        XCTAssertTrue(CheckoutWebView.preloadCache.contains(entry))
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasActiveExpiryTimer())
+        XCTAssertTrue(entry.viewDelegate === delegate)
+        XCTAssertNotNil(entry.client)
+        XCTAssertNotNil(entry.linkActionProvider)
+        XCTAssertTrue(entry.superview === parent)
+        XCTAssertTrue(entry.isBridgeAttached)
     }
 
     // MARK: - Events from a non-occupant view must not touch the slot

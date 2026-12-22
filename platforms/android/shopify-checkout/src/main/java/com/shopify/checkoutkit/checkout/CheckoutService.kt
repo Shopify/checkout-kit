@@ -1,6 +1,7 @@
 package com.shopify.checkoutkit.checkout
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.shopify.checkoutkit.internal.logging.LogWrapper
 import com.shopify.checkoutkit.internal.presentation.CheckoutBottomSheet
@@ -71,14 +72,19 @@ internal object CheckoutService {
             setter.configure(draft)
             // Store a fresh copy, so a reference that the setter keeps cannot change the applied configuration.
             val updated = draft.snapshot()
-            configuration = updated
+            val invalidatedView = synchronized(preloadConfigurationLock) {
+                configuration = updated
+                CheckoutWebView.markCacheInvalidated()
+            }
 
             // Keep side effects ordered with their configuration update. In particular, an earlier
             // telemetry opt-out must not shut down a recorder after a later update enables telemetry.
             if (previous.telemetry.enabled && !updated.telemetry.enabled) {
                 CheckoutTelemetry.disable()
             }
-            CheckoutWebView.clearCache()
+            if (invalidatedView != null) {
+                CheckoutWebView.evictInvalidated(invalidatedView)
+            }
         }
     }
 
@@ -108,11 +114,7 @@ internal object CheckoutService {
     ): CheckoutPreload? {
         log.d("ShopifyCheckout", "Preload called with checkoutUrl ${checkoutUrl.redactedUrlForLogging()}.")
 
-        val skipReason = when {
-            !configuration.preloading.enabled -> "Preloading disabled, ignoring preload."
-            context.isDestroyed || context.isFinishing -> "Context is destroyed or finishing, ignoring preload."
-            else -> null
-        }
+        val skipReason = preloadSkipReason(context)
         if (skipReason != null) {
             log.d("ShopifyCheckout", skipReason)
             return null
@@ -254,4 +256,31 @@ internal object CheckoutService {
         }
         return if (checkoutStarted) presentation.handle else null
     }
+}
+
+/**
+ * Serializes publishing a new [CheckoutService.configuration] and marking any cached preload
+ * invalidated against checking configuration and writing a new preload into the cache.
+ *
+ * Never hold across user callbacks (such as [ConfigurationUpdater] or [PreloadStateListener])
+ * or WebView creation and destruction.
+ */
+private val preloadConfigurationLock = Any()
+
+internal fun <T> withPreloadConfigurationLock(action: () -> T): T =
+    synchronized(preloadConfigurationLock, action)
+
+/**
+ * Returns why a preload request cannot start, or `null` when preloading is enabled and [context]
+ * is usable. Only reads [Lifecycle.currentState] when [checkLifecycle] is true (main thread only).
+ */
+internal fun preloadSkipReason(
+    context: ComponentActivity,
+    checkLifecycle: Boolean = false,
+): String? = when {
+    !CheckoutService.configuration.preloading.enabled -> "Preloading disabled, ignoring preload."
+    context.isDestroyed || context.isFinishing -> "Context is destroyed or finishing, ignoring preload."
+    checkLifecycle && context.lifecycle.currentState == Lifecycle.State.DESTROYED ->
+        "Context is destroyed or finishing, ignoring preload."
+    else -> null
 }
