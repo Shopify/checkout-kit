@@ -1,5 +1,11 @@
 # Checkout Kit for React Native changelog
 
+## 4.1.1
+
+### Patch Changes
+
+- Update Checkout Kit to Android 4.1.2 and Swift 4.2.1 for Swift Package Manager. CocoaPods builds continue to use Swift 4.2.0, the last version published to CocoaPods Trunk.
+
 ## 4.1.0
 
 ### Minor Changes
