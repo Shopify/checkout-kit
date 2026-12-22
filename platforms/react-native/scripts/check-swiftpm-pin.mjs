@@ -34,16 +34,14 @@ for (const relativePath of [
   );
 }
 
-// CocoaPods Trunk has no ShopifyCheckoutKit release after this version, because
-// the Swift podspec is gone. RNShopifyCheckoutKit.podspec pins the pods to
-// nativeSdkVersions.ios, so a later pin breaks `pod install` for its consumers.
-const lastCocoaPodsSwiftSdk = '4.2.0';
+// SwiftPM can advance independently of the last Swift SDK on CocoaPods Trunk.
 const shipsPodspec = (manifest.files ?? []).some(
   entry => !entry.startsWith('!') && entry.endsWith('.podspec'),
 );
-assert.ok(
-  !shipsPodspec || expectedVersion === lastCocoaPodsSwiftSdk,
-  `package.json ships a podspec, and CocoaPods Trunk has no ShopifyCheckoutKit ` +
-    `after ${lastCocoaPodsSwiftSdk}. Decide the CocoaPods compatibility policy ` +
-    `before checkoutKit.nativeSdkVersions.ios moves past ${lastCocoaPodsSwiftSdk}.`,
-);
+if (shipsPodspec) {
+  assert.equal(
+    manifest.checkoutKit.nativeSdkVersions.cocoapods,
+    '4.2.0',
+    'checkoutKit.nativeSdkVersions.cocoapods must pin 4.2.0, the last Swift SDK on CocoaPods Trunk',
+  );
+}

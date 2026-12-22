@@ -136,7 +136,7 @@ pnpm sample test:ios --local       # native integration tests against the local 
 The SwiftPM sample currently requires the published SDK and rejects `--local`.
 Use the native unit-test harness to validate an unreleased Swift API.
 
-CI resolves published artifacts only. A React Native integration using an unreleased API becomes mergeable once the native SDK is published to every supported channel and `nativeSdkVersions` is bumped to it. Swift SDK `4.2.0` is the last release on CocoaPods Trunk, and the library still ships its podspec. Before you move `nativeSdkVersions.ios` past `4.2.0`, decide the library's CocoaPods compatibility policy. `scripts/check-swiftpm-pin.mjs` fails until then.
+CI resolves published artifacts only. Update `nativeSdkVersions.ios` for SwiftPM and `nativeSdkVersions.android` for Maven Central after the SDKs are published. The podspec uses `nativeSdkVersions.cocoapods`, pinned to the final CocoaPods release (4.2.0). Keep shared iOS code compatible with that SDK.
 
 ### How it works
 

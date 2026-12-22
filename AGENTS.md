@@ -108,13 +108,11 @@ The native SDK release and its React Native adoption are intentionally separate:
 1. Land and publish the Swift and/or Android public API.
 2. Once that version is available through the supported SwiftPM and Maven Central integrations, open a React Native PR that bumps `checkoutKit.nativeSdkVersions` and adopts the API.
 
-The iOS sample and native iOS unit tests use SwiftPM exclusively. The published wrapper still
-includes `RNShopifyCheckoutKit.podspec`, which pins the `ShopifyCheckoutKit` pods to
-`checkoutKit.nativeSdkVersions.ios`. `4.2.0` is the last Swift SDK release on CocoaPods Trunk:
-`ShopifyCheckoutKit.podspec` and the repository's CocoaPods tooling are removed. Before you move
-`checkoutKit.nativeSdkVersions.ios` past `4.2.0`, decide the wrapper's CocoaPods compatibility
-policy. `platforms/react-native/scripts/check-swiftpm-pin.mjs` fails while the package ships a
-podspec and the iOS pin is past `4.2.0`.
+The iOS sample and native iOS unit tests use SwiftPM. Keep the SwiftPM manifest and
+all three `Package.resolved` files aligned with `checkoutKit.nativeSdkVersions.ios`.
+The wrapper's podspec uses `checkoutKit.nativeSdkVersions.cocoapods` independently.
+Keep it on `4.2.0`, the last Swift SDK on CocoaPods Trunk. Changes to the shared
+iOS bridge must remain compatible with that version.
 
 When reviewing either PR, do not report the absence of the other step as a defect. In
 particular, do not ask a native SDK PR to update the React Native pin or bridge in the
