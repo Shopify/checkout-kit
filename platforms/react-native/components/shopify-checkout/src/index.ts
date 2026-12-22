@@ -147,6 +147,7 @@ class ShopifyCheckout implements ShopifyCheckoutKit {
       console.warn(
         '[ShopifyCheckoutKit] Checkout is already presented; ignoring duplicate presentation.',
       );
+      callbacks?.onPresentationRejected?.();
       return;
     }
     let subscription: {remove: () => void} | undefined;
@@ -187,8 +188,10 @@ class ShopifyCheckout implements ShopifyCheckoutKit {
         accepted => {
           // Native can ignore the attempt while the previous sheet is closing.
           // Release only this attempt, without reporting a checkout dismissal.
-          if (!accepted && subscription)
-            this.releaseDispatchSubscription(subscription);
+          if (!accepted) {
+            if (subscription) this.releaseDispatchSubscription(subscription);
+            callbacks?.onPresentationRejected?.();
+          }
         },
       );
     } catch (error) {

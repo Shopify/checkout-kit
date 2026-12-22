@@ -380,6 +380,7 @@ export type PreloadState = {
 // @public
 export interface PresentCallbacks extends CheckoutEventHandlers {
     onGeolocationRequest?: (event: GeolocationRequestEvent) => void;
+    onPresentationRejected?: () => void;
 }
 
 // @public (undocumented)
