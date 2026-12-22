@@ -8,12 +8,12 @@ import {fileURLToPath} from 'node:url';
 
 const check = fileURLToPath(new URL('check-swiftpm-pin.mjs', import.meta.url));
 
-function packageRoot({ios, files}) {
+function packageRoot({ios, cocoapods, files}) {
   const root = mkdtempSync(join(tmpdir(), 'check-swiftpm-pin-'));
   mkdirSync(join(root, 'ios'));
   writeFileSync(
     join(root, 'package.json'),
-    JSON.stringify({files, checkoutKit: {nativeSdkVersions: {ios}}}),
+    JSON.stringify({files, checkoutKit: {nativeSdkVersions: {ios, cocoapods}}}),
   );
   writeFileSync(
     join(root, 'ios/Package.swift'),
@@ -31,16 +31,18 @@ function runCheck(options) {
   }
 }
 
-test('a shipped podspec allows the last CocoaPods Swift SDK', () => {
-  runCheck({ios: '4.2.0', files: ['ios', '*.podspec']});
+test('a shipped podspec can stay on the last CocoaPods release while SwiftPM advances', () => {
+  runCheck({ios: '4.2.1', cocoapods: '4.2.0', files: ['ios', '*.podspec']});
 });
 
-test('a shipped podspec rejects a Swift SDK that CocoaPods does not have', () => {
-  assert.throws(
-    () => runCheck({ios: '4.3.0', files: ['ios', '*.podspec']}),
-    /CocoaPods Trunk has no ShopifyCheckoutKit after 4\.2\.0/,
-  );
-});
+for (const cocoapods of [undefined, '4.2.1']) {
+  test(`a shipped podspec rejects CocoaPods pin ${cocoapods}`, () => {
+    assert.throws(
+      () => runCheck({ios: '4.2.1', cocoapods, files: ['ios', '*.podspec']}),
+      /nativeSdkVersions\.cocoapods must pin/,
+    );
+  });
+}
 
 test('a package without a podspec can move past the last CocoaPods Swift SDK', () => {
   runCheck({ios: '4.3.0', files: ['ios', '!RNShopifyCheckoutKit.podspec']});

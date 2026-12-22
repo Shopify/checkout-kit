@@ -5,8 +5,8 @@
       "kind": "remoteSourceControl",
       "location": "https://github.com/Shopify/checkout-kit",
       "state": {
-        "revision": "b407efb334fbb2ff0520342de0e514f9f9bbce2e",
-        "version": "4.2.0"
+        "revision": "432a4d68b069629cde7844f2df56cadc1bef6128",
+        "version": "4.2.1"
       }
     }
   ],

@@ -142,8 +142,9 @@
   },
   "checkoutKit": {
     "nativeSdkVersions": {
-      "ios": "4.2.0",
-      "android": "4.1.1"
+      "ios": "4.2.1",
+      "cocoapods": "4.2.0",
+      "android": "4.1.2"
     }
   },
   "files": [

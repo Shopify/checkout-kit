@@ -288,10 +288,8 @@ The version declarations have different jobs. The Android catalog is
    merging. Follow [the RN release steps](#releasing-a-new-react-native-version)
    to publish the npm package. RN resolves ECP transitively through Kit; it does
    not need a separate ECP version pin. Update the iOS pin only when needed, after
-   the required Swift release is available through SwiftPM. `4.2.0` is the last
-   Swift release on CocoaPods Trunk, and the package still ships
-   `RNShopifyCheckoutKit.podspec`: decide the wrapper's CocoaPods compatibility
-   policy before you move the iOS pin past `4.2.0`.
+   the required Swift release is available through SwiftPM. Keep the CocoaPods
+   pin at `4.2.0`, the last Swift SDK on CocoaPods Trunk.
 
 This is a dependency waterfall, not a requirement to release every package every
 time. An Android-only fix can retain its ECP pin and start at stage 2. An RN-only
@@ -494,13 +492,16 @@ The React Native package reads its published native SDK dependency versions from
 ```json
 "checkoutKit": {
   "nativeSdkVersions": {
-    "ios": "4.0.0-alpha.1",
-    "android": "4.0.0-alpha.1"
+    "ios": "4.2.1",
+    "cocoapods": "4.2.0",
+    "android": "4.1.2"
   }
 }
 ```
 
-When updating the Swift or Android SDK version that React Native should consume, update the matching `checkoutKit.nativeSdkVersions` entry in this package file after the native SDK version has been published. These values drive `RNShopifyCheckoutKit.podspec` for iOS and the module/sample Gradle dependencies for Android, so they must stay aligned with the published native SDK versions used by the React Native release. CocoaPods Trunk has no Swift SDK after `4.2.0`, so `platforms/react-native/scripts/check-swiftpm-pin.mjs` fails while the package ships the podspec and `nativeSdkVersions.ios` is past `4.2.0`. Android CI uses the published Maven artifact by default, so `nativeSdkVersions.android` must reference a `com.shopify:checkout-kit` version that is already available from Maven Central.
+- `ios` pins the published SwiftPM release. Update `ios/Package.swift` and the sample, integration app and SwiftPM consumer lockfiles together.
+- `cocoapods` pins both dependencies in `RNShopifyCheckoutKit.podspec` to `4.2.0`, the last Swift SDK on CocoaPods Trunk.
+- `android` pins the module and sample to a published `com.shopify:checkout-kit` version on Maven Central.
 
 For coordinated native and React Native releases, publish Android and Swift first, then update these React Native native SDK version pointers and publish React Native.
 

@@ -147,11 +147,11 @@ used by React Native's autolinker and resolves the published Shopify Swift SDK.
 Follow the [React Native SwiftPM setup instructions](https://reactnative.dev/blog/2026/08/11/react-native-0.87#experimental-swift-package-manager-support-for-ios)
 to prepare your app. Its other native libraries must also provide SwiftPM
 support or be scaffolded as described there. CocoaPods remains the default
-iOS integration.
+iOS integration and uses Swift SDK 4.2.0, the last version available on CocoaPods
+Trunk. To use a newer Swift SDK, use the SwiftPM integration.
 
 The [iOS sample](./CONTRIBUTING.md#swift-package-manager-sample) and native
-unit-test harness use SwiftPM and XcodeGen. CocoaPods remains supported by the
-published library.
+unit-test harness use SwiftPM and XcodeGen.
 
 ## Basic Usage
 

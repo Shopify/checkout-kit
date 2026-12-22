@@ -20,9 +20,9 @@ Creating a GitHub release does not by itself mean the artifact is ready to resol
 Only release dependencies that need changes. An RN-only fix can keep its existing
 native SDK pins. An Android-only fix can keep its existing ECP pin. If RN also
 needs a new Swift API, publish that SDK through SwiftPM before updating the iOS pin;
-an Android change does not require a new Swift release. `4.2.0` is the last Swift
-release on CocoaPods Trunk, and the package still ships its podspec: decide the
-CocoaPods compatibility policy before you move the iOS pin past `4.2.0`.
+an Android change does not require a new Swift release. Keep
+`checkoutKit.nativeSdkVersions.cocoapods` at `4.2.0`, the last Swift release on
+CocoaPods Trunk. Check that the iOS bridge still supports that version.
 
 This ordering lets each package test the published dependencies its consumers
 will resolve. Missing native API becomes a build failure before RN ships, and
