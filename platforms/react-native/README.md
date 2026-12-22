@@ -89,16 +89,16 @@ application:
 
 ### 1. Installation
 
-Install Shopify Checkout Kit `4.1.0`:
+Install Shopify Checkout Kit `4.1.1`:
 
 ```sh
-pnpm add @shopify/checkout-kit-react-native@4.1.0
+pnpm add @shopify/checkout-kit-react-native@4.1.1
 
 # or using yarn
-yarn add @shopify/checkout-kit-react-native@4.1.0
+yarn add @shopify/checkout-kit-react-native@4.1.1
 
 # or using npm
-npm install @shopify/checkout-kit-react-native@4.1.0
+npm install @shopify/checkout-kit-react-native@4.1.1
 ```
 
 ### 2. Minimum Android requirements
