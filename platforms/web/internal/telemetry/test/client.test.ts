@@ -638,4 +638,112 @@ describe('CheckoutKitTelemetry', () => {
       ]),
     });
   });
+
+  it('attaches presentation only when provided across catalog metrics', async () => {
+    const fetch = vi.fn().mockResolvedValue({ok: true});
+    const telemetry = createCheckoutKitTelemetryForTesting({
+      sdkVersion: '1.2.3',
+      fetch,
+      now: () => BigInt(1),
+    });
+
+    telemetry.recordError({
+      category: 'navigation',
+      stage: 'load',
+      code: 'timeout',
+      retryable: true,
+      presentation: 'inline',
+    });
+    telemetry.recordProtocolDecodeError({
+      method: 'ec.start',
+      failureType: 'params',
+      presentation: 'inline',
+    });
+    telemetry.recordNavigationDuration({
+      milliseconds: 300,
+      result: 'success',
+      preloaded: false,
+      presentation: 'inline',
+    });
+    telemetry.recordReadyDuration({
+      milliseconds: 120,
+      result: 'ready',
+      preloaded: false,
+      presentation: 'window',
+    });
+
+    await telemetry.flush();
+    const body = JSON.parse(fetch.mock.calls[0]![1].body as string);
+    const metrics = body.resourceMetrics[0].scopeMetrics[0].metrics as Array<{
+      name: string;
+      sum?: {dataPoints: Array<{attributes: Array<{key: string; value: unknown}>}>};
+      histogram?: {dataPoints: Array<{attributes: Array<{key: string; value: unknown}>}>};
+    }>;
+    const byName = new Map(metrics.map((entry) => [entry.name, entry]));
+
+    expect(byName.get('checkout_kit_error')?.sum?.dataPoints[0]?.attributes).toContainEqual({
+      key: 'presentation',
+      value: {stringValue: 'inline'},
+    });
+    expect(
+      byName.get('checkout_kit_protocol_decode_error')?.sum?.dataPoints[0]?.attributes,
+    ).toContainEqual({
+      key: 'presentation',
+      value: {stringValue: 'inline'},
+    });
+    expect(
+      byName.get('checkout_kit_navigation_duration_ms')?.histogram?.dataPoints[0]?.attributes,
+    ).toContainEqual({
+      key: 'presentation',
+      value: {stringValue: 'inline'},
+    });
+    expect(
+      byName.get('checkout_kit_ready_duration_ms')?.histogram?.dataPoints[0]?.attributes,
+    ).toContainEqual({
+      key: 'presentation',
+      value: {stringValue: 'window'},
+    });
+
+    telemetry.recordError({
+      category: 'http',
+      stage: 'load',
+      code: '5xx',
+      retryable: true,
+    });
+    telemetry.recordProtocolDecodeError({
+      method: 'ec.start',
+      failureType: 'params',
+    });
+    telemetry.recordNavigationDuration({
+      milliseconds: 100,
+      result: 'success',
+      preloaded: false,
+    });
+    telemetry.recordReadyDuration({
+      milliseconds: 50,
+      result: 'ready',
+      preloaded: false,
+    });
+
+    await telemetry.flush();
+    const omittedBody = JSON.parse(fetch.mock.calls[1]![1].body as string);
+    const omittedMetrics = omittedBody.resourceMetrics[0].scopeMetrics[0].metrics as Array<{
+      name: string;
+      sum?: {dataPoints: Array<{attributes: Array<{key: string; value: unknown}>}>};
+      histogram?: {dataPoints: Array<{attributes: Array<{key: string; value: unknown}>}>};
+    }>;
+    const omittedByName = new Map(omittedMetrics.map((entry) => [entry.name, entry]));
+
+    for (const name of [
+      'checkout_kit_error',
+      'checkout_kit_protocol_decode_error',
+      'checkout_kit_navigation_duration_ms',
+      'checkout_kit_ready_duration_ms',
+    ]) {
+      const attrs =
+        omittedByName.get(name)?.sum?.dataPoints[0]?.attributes ??
+        omittedByName.get(name)?.histogram?.dataPoints[0]?.attributes;
+      expect(attrs).not.toContainEqual(expect.objectContaining({key: 'presentation'}));
+    }
+  });
 });

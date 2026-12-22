@@ -18,6 +18,11 @@
       "import": "./src/generated/ProtocolNotifications.ts",
       "default": "./src/generated/ProtocolNotifications.ts"
     },
+    "./methods": {
+      "types": "./src/generated/ProtocolMethods.d.ts",
+      "import": "./src/generated/ProtocolMethods.ts",
+      "default": "./src/generated/ProtocolMethods.ts"
+    },
     "./url": {
       "types": "./src/url.d.ts",
       "import": "./src/url.ts",

@@ -1,5 +1,21 @@
 # Checkout Kit for Android changelog
 
+## 4.1.2
+
+### Patch Changes
+
+- A checkout no longer reuses a preload that `ShopifyCheckout.clearPreload` or `ShopifyCheckout.configure` cleared on a background thread. Before, a checkout for the same URL that opened on the main thread before the eviction reached it could show the cleared preload. Such a preload also no longer reports `Ready` before it reports `Idle`, unless it is presented.
+- Mark a checkout view as completed before completion callbacks run, so dismissing and reopening checkout before main-thread cleanup runs cannot reuse a completed view. Also report `Idle(Invalidated)` instead of `Idle(Expired)` at dismissal when a presented checkout that outlived its preload lifetime completes or fails.
+- Discard preloads for a completed checkout even if the app changed its appearance or closed and preloaded the same checkout again before completion was handled. This prevents buyers from reopening a completed checkout.
+- A preload that outlived its lifetime reports `Idle` with the `Expired` reason when checkout sends `ec.ready`, not `Ready`. Before, an app that presented checkout on `Ready` got a new load, because the expired preload could not be reused. A protocol reply that is ready after its checkout WebView was destroyed is now dropped, so the destroyed WebView runs no script.
+- `ShopifyCheckout.configure` and `ShopifyCheckout.clearPreload` on a background thread no longer remove a preload that the app starts after the call. When a background `configure` disables preloading and checkout opens before the change reaches the main thread, the preload's handle now reports `Idle(Invalidated)`.
+- `ShopifyCheckout.preload` called off the main thread now checks again on the main thread that preloading is enabled and the activity is not finishing or destroyed before creating or caching a WebView. Before, disabling preloading or destroying the activity while the call waited for the main thread could still cache a live WebView and return a handle.
+- `ShopifyCheckout.present` no longer opens a second checkout sheet when a preload listener calls it again on `Idle`. When `present` discards a preload for another checkout URL or another activity, or an expired preload, the listener's call now gets the handle of the checkout that is opening.
+- A preloaded checkout presented while still loading now reports `Ready` even if `ShopifyCheckout.clearPreload()`, `ShopifyCheckout.configure()`, or another checkout removes the cache entry before checkout finishes loading. Completed and failed checkouts still ignore late `Ready` signals.
+- Do not load a checkout in a preloaded WebView that the kit already destroyed. This happens when a second `preload` or a `clearPreload` call runs in the same main-thread task as the first `preload`. WebView then logged a warning that a method was called on a destroyed WebView.
+- Report a bounded `reason` on terminal checkout errors while preserving the `terminal_error` code. Include the build type with diagnostic metrics.
+- Stop recording checkout error metrics when the WebView render process ends or a terminal `ec.error` arrives for a preloaded checkout that the buyer never opened, also after the preload's lifetime ends.
+
 ## 4.1.1
 
 ### Patch Changes

@@ -1,5 +1,30 @@
 import type { CheckoutPresentation } from "@shopify/checkout-kit-core/checkout/presentation";
 
+// Telemetry-only threshold for an inline iframe that never sends `ec.ready` (for example,
+// when the browser blocks framing via CSP `frame-ancestors` before checkout scripts run).
+const INLINE_READY_TIMEOUT_MS = 15_000;
+
+let readyTimeouts: WeakMap<object, ReturnType<typeof setTimeout>> | undefined;
+
+export function startInlineReadyTimeout(host: object, onTimeout: () => void): void {
+  clearInlineReadyTimeout(host);
+  readyTimeouts ??= new WeakMap();
+  const timer = setTimeout(() => {
+    if (readyTimeouts?.get(host) === timer) {
+      readyTimeouts.delete(host);
+    }
+    onTimeout();
+  }, INLINE_READY_TIMEOUT_MS);
+  readyTimeouts.set(host, timer);
+}
+
+export function clearInlineReadyTimeout(host: object): void {
+  const timer = readyTimeouts?.get(host);
+  if (timer === undefined) return;
+  clearTimeout(timer);
+  readyTimeouts?.delete(host);
+}
+
 export function openInlineCheckoutPresentation({
   element,
   src,

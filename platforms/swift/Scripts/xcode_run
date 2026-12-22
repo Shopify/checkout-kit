@@ -102,7 +102,7 @@ if [[ "$ACTION" == *"test"* && -n "$TEST_FILTER" ]]; then
             :
         elif [[ -n "$test_target" && -n "$test_file" ]]; then
             # Extract all test class names from the file
-            test_classes=$(grep "class.*XCTestCase" "$test_file" | sed 's/.*class \([^:]*\):.*/\1/')
+            test_classes=$(grep "class.*XCTestCase" "$test_file" | sed 's/.*class \([^:]*\):.*/\1/' || true)
             
             if [[ -n "$test_classes" ]]; then
                 # Add -only-testing for each test class found in the file

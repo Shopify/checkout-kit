@@ -45,6 +45,8 @@ import com.shopify.checkoutkit.checkout.PreloadState
 import com.shopify.checkoutkit.checkout.PreloadStateListener
 import com.shopify.checkoutkit.checkout.ShopifyCheckout
 import com.shopify.checkoutkit.checkout.ShopifyCheckout.Companion.log
+import com.shopify.checkoutkit.checkout.preloadSkipReason
+import com.shopify.checkoutkit.checkout.withPreloadConfigurationLock
 import com.shopify.checkoutkit.internal.concurrent.onMainThread
 import com.shopify.checkoutkit.internal.findActivity
 import com.shopify.checkoutkit.internal.preload.PreloadCache
@@ -85,11 +87,24 @@ internal class CheckoutWebView private constructor(
         private set
     private val embeddedCheckoutProtocol = EmbeddedCheckoutProtocolBridge(this, webMessageTransport)
     private var loadComplete = false
+
+    @Volatile
     internal var isPresented = false
         private set
 
-    /** Set by the first [markPresented] and never cleared, so it outlasts the presentation. Main thread only. */
+    /** Set by the first [markPresented] and never cleared, so it outlasts the presentation. */
+    @Volatile
     internal var hasBeenPresented = false
+        private set
+
+    /** Set when `ec.complete` arrives, before app callbacks or main-thread eviction run. */
+    @Volatile
+    internal var hasCompleted = false
+        private set
+
+    /** Set when a checkout failure arrives, before main-thread eviction runs. */
+    @Volatile
+    internal var hasFailed = false
         private set
 
     @Volatile
@@ -100,7 +115,10 @@ internal class CheckoutWebView private constructor(
     private var isDestroyed = false
 
     private var checkoutRequest: CheckoutRequest? = null
-    private var checkoutKey: PreloadKey? = null
+
+    @Volatile
+    internal var checkoutKey: PreloadKey? = null
+        private set
     private var didRetryCheckoutRequest = false
 
     /**
@@ -173,6 +191,9 @@ internal class CheckoutWebView private constructor(
         isPresented = false
     }
 
+    internal fun markCompleted() { hasCompleted = true }
+    internal fun markFailed() { hasFailed = true }
+
     /** Keeps gestures that begin in checkout content within the WebView. */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -190,6 +211,8 @@ internal class CheckoutWebView private constructor(
         )
         loadComplete = false
         isPreloadRequest = isPreload
+        hasCompleted = false
+        hasFailed = false
         checkoutKey = PreloadKey.forUrl(url)
         checkoutOrigin = OriginAllowlist.originFromUrl(url)
         Handler(Looper.getMainLooper()).post {
@@ -314,6 +337,7 @@ internal class CheckoutWebView private constructor(
      * preload only became unavailable, so it reports [PreloadState.IdleReason.Invalidated].
      */
     private fun evictCachedViewForFailure(reason: PreloadState.FailureReason, message: String) {
+        preloadCache.viewDidFail(this)
         preloadCache.evict(
             if (isPreloadRequest) {
                 PreloadState.Failed(reason, message)
@@ -628,6 +652,7 @@ internal class CheckoutWebView private constructor(
             backgroundedPreloadReason: PreloadState.FailureReason,
             backgroundedPreloadMessage: String,
         ): Boolean {
+            preloadCache.viewDidFail(view)
             // The view's own state decides whether a buyer opened it, not the cache: the cache stops
             // holding a preload past its time-to-live before the delayed expiry runs, for example
             // while the device sleeps, and no buyer opened that preload either.
@@ -659,40 +684,97 @@ internal class CheckoutWebView private constructor(
             webMessageTransport: WebMessageTransport = WebMessageListenerTransport,
             listener: PreloadStateListener? = null,
         ): CheckoutPreload? {
-            return when {
-                !ShopifyCheckout.configuration.preloading.enabled -> null
-                !OriginAllowlist.isHttpsUrl(url) -> {
-                    runOnUiThreadBlocking(activity) {
-                        val handle = CheckoutPreload(preloadCache)
-                        // This failure belongs to the new request, so report it now rather than
-                        // holding it for a checkout that is still presented.
-                        preloadCache.invalidate()
-                        preloadCache.evict(
-                            PreloadState.Failed(
-                                PreloadState.FailureReason.NavigationFailed,
-                                "Checkout URL must use HTTPS.",
-                            ),
-                        )
-                        handle.listener = listener
-                        handle
-                    }
+            if (preloadSkipReason(activity) != null) return null
+            return try {
+                runOnUiThreadBlocking(activity) {
+                    preloadOnMainThread(url, activity, webMessageTransport, listener)
                 }
-                else -> try {
-                    runOnUiThreadBlocking(activity) {
-                        val view = CheckoutWebView(activity, webMessageTransport)
-                        val handle = CheckoutPreload(preloadCache)
-                        view.apply {
-                            loadCheckout(url, isPreload = true)
-                            log.d(LOG_TAG, "Pausing preloaded WebView.")
-                            onPause()
-                        }
-                        preloadCache.store(PreloadKey.forUrl(url), view, activity)
-                        handle.listener = listener
-                        handle
-                    }
-                } catch (_: UnsupportedWebViewException) {
+            } catch (_: UnsupportedWebViewException) {
+                null
+            }
+        }
+
+        @MainThread
+        private fun preloadOnMainThread(
+            url: String,
+            activity: ComponentActivity,
+            webMessageTransport: WebMessageTransport,
+            listener: PreloadStateListener?,
+        ): CheckoutPreload? {
+            // Another thread can disable preloading, or the activity can finish or be destroyed,
+            // while this call waits for the main thread.
+            val skipReason = preloadSkipReason(activity, checkLifecycle = true)
+            return when {
+                skipReason != null -> {
+                    log.d(LOG_TAG, skipReason)
                     null
                 }
+                !OriginAllowlist.isHttpsUrl(url) -> failInsecurePreload(listener)
+                else -> storePreloadedWebView(url, activity, webMessageTransport, listener)
+            }
+        }
+
+        @MainThread
+        private fun failInsecurePreload(listener: PreloadStateListener?): CheckoutPreload {
+            val handle = CheckoutPreload(preloadCache)
+            // This failure belongs to the new request, so report it now rather than
+            // holding it for a checkout that is still presented.
+            preloadCache.invalidate()
+            preloadCache.evict(
+                PreloadState.Failed(
+                    PreloadState.FailureReason.NavigationFailed,
+                    "Checkout URL must use HTTPS.",
+                ),
+            )
+            handle.listener = listener
+            return handle
+        }
+
+        @MainThread
+        private fun storePreloadedWebView(
+            url: String,
+            activity: ComponentActivity,
+            webMessageTransport: WebMessageTransport,
+            listener: PreloadStateListener?,
+        ): CheckoutPreload? {
+            val view = CheckoutWebView(activity, webMessageTransport)
+            // Another thread can disable preloading while WebView initializes.
+            val initialSkipReason = preloadSkipReason(activity, checkLifecycle = true)
+            if (initialSkipReason != null) {
+                log.d(LOG_TAG, initialSkipReason)
+                view.destroy()
+                return null
+            }
+            view.apply {
+                loadCheckout(url, isPreload = true)
+                log.d(LOG_TAG, "Pausing preloaded WebView.")
+                onPause()
+            }
+            // Coordinate the final eligibility check and cache write with CheckoutService.configure()
+            // so a concurrent configuration change either prevents storing this view or sees it.
+            var skipReason: String? = null
+            var displacedView: CheckoutWebView? = null
+            val handle = withPreloadConfigurationLock {
+                skipReason = preloadSkipReason(activity, checkLifecycle = true)
+                if (skipReason != null) {
+                    null
+                } else {
+                    CheckoutPreload(preloadCache).also {
+                        preloadCache.store(PreloadKey.forUrl(url), view, activity) { displacedView = it }
+                    }
+                }
+            }
+            displacedView?.apply {
+                removeFromParent()
+                destroy()
+            }
+            return if (handle == null) {
+                log.d(LOG_TAG, requireNotNull(skipReason))
+                view.destroy()
+                null
+            } else {
+                handle.listener = listener
+                handle
             }
         }
 
@@ -708,16 +790,11 @@ internal class CheckoutWebView private constructor(
             if (!OriginAllowlist.isHttpsUrl(url)) {
                 throw insecureCheckoutUrlException(url)
             }
-            val cachedView = if (ShopifyCheckout.configuration.preloading.enabled) {
-                preloadCache.take(PreloadKey.forUrl(url), context.findActivity())
-            } else {
-                // A configure call on another thread can disable preloading before its posted
-                // eviction runs. Remove the preload now, so that no later checkout reuses it. Its
-                // handle learns this in a later message: its listener can call present(), which
-                // must find this presentation registered.
-                preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated), notifyLater = true)
-                null
-            }
+            val cachedView = preloadCache.take(
+                key = PreloadKey.forUrl(url),
+                presenter = context.findActivity(),
+                preloadingEnabled = ShopifyCheckout.configuration.preloading.enabled,
+            )
 
             return cachedView ?: run {
                 CheckoutWebView(context, webMessageTransport).apply {
@@ -733,11 +810,23 @@ internal class CheckoutWebView private constructor(
          * post runs is newer than this call and stays cached.
          */
         fun invalidate() {
-            val view = preloadCache.markInvalidated() ?: return
+            val view = markCacheInvalidated() ?: return
+            evictInvalidated(view)
+        }
+
+        internal fun markCacheInvalidated(): CheckoutWebView? = preloadCache.markInvalidated()
+
+        internal fun evictInvalidated(view: CheckoutWebView) {
             runOnMainThread {
                 preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated), view = view)
             }
         }
+
+        /** Marks [view] completed before app callbacks or main-thread eviction run. */
+        internal fun markCompleted(view: CheckoutWebView) = preloadCache.checkoutDidComplete(view)
+
+        /** Marks [view] failed before main-thread eviction runs. */
+        internal fun markFailed(view: CheckoutWebView) = preloadCache.viewDidFail(view)
 
         /**
          * Clears the completed checkout and any replacement preload of a checkout that a buyer saw. The
@@ -746,14 +835,9 @@ internal class CheckoutWebView private constructor(
          * preloads the replacement, so the decoration of the two URLs can differ.
          */
         internal fun evictForCompletion(view: CheckoutWebView) {
+            if (Looper.myLooper() != Looper.getMainLooper()) preloadCache.checkoutDidComplete(view)
             runOnMainThread {
-                val cachedView = preloadCache.cachedView ?: return@runOnMainThread
-                val containsCompletedView = cachedView === view
-                val containsReplacement = view.hasBeenPresented &&
-                    view.checkoutKey?.isSameCheckout(preloadCache.cachedKey) == true
-                if (containsCompletedView || containsReplacement) {
-                    preloadCache.evict(PreloadState.Idle(PreloadState.IdleReason.Invalidated), view = cachedView)
-                }
+                preloadCache.evictForCompletion(view)
             }
         }
 

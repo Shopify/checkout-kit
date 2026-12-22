@@ -25,7 +25,7 @@ const refusal = (severity: string) => ({
 function open(attributes: Record<string, string> = {}) {
   const element = document.createElement("shopify-universal-checkout") as ShopifyUniversalCheckout;
   element.setAttribute("src", attributes.src ?? SRC);
-  element.setAttribute("target", "popup");
+  element.setAttribute("target", attributes.target ?? "popup");
   element.setAttribute("telemetry", attributes.telemetry ?? "false");
   document.body.appendChild(element);
   const popup = {
@@ -308,6 +308,25 @@ describe("<shopify-universal-checkout> over the Embedded Protocol", () => {
     const answered = sent.mock.calls.length;
     send(call("r2", "ep.ready_request"));
     expect(sent.mock.calls.length).toBeGreaterThan(answered);
+  });
+
+  it("drops queued messages when a new checkout reuses the named window before the protocol loads", async () => {
+    const { element, popup, sent, send, events } = open({ target: "auto" });
+    const loaded = vi.spyOn(embeddedProtocol, "loaded", "get").mockReturnValue(undefined);
+    send(call("old", "ep.ready_request"));
+    send(note("ep.update", { checkout: checkout("old-cart") }));
+
+    element.open();
+    expect(popup.close).not.toHaveBeenCalled();
+    loaded.mockRestore();
+    await embeddedProtocol.load();
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(events.map(({ type }) => type)).toEqual(["close"]);
+
+    send(call("new", "ep.ready_request"));
+    send(note("ep.update", { checkout: checkout("new-cart") }));
+    expect(events.map(({ type }) => type)).toEqual(["close", "start"]);
   });
 
   it("ignores a failed load of the Embedded Protocol code for a checkout replaced meanwhile", async () => {

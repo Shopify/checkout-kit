@@ -89,16 +89,16 @@ application:
 
 ### 1. Installation
 
-Install Shopify Checkout Kit `4.0.4`:
+Install Shopify Checkout Kit `4.1.0`:
 
 ```sh
-pnpm add @shopify/checkout-kit-react-native@4.0.4
+pnpm add @shopify/checkout-kit-react-native@4.1.0
 
 # or using yarn
-yarn add @shopify/checkout-kit-react-native@4.0.4
+yarn add @shopify/checkout-kit-react-native@4.1.0
 
 # or using npm
-npm install @shopify/checkout-kit-react-native@4.0.4
+npm install @shopify/checkout-kit-react-native@4.1.0
 ```
 
 ### 2. Minimum Android requirements
@@ -140,7 +140,7 @@ minimum version number is at least `15`.
 
 ### Experimental Swift Package Manager
 
-React Native 0.88 apps can use Checkout Kit with React Native's experimental
+React Native 0.89 apps can use Checkout Kit with React Native's experimental
 Swift Package Manager integration. The npm package includes the iOS manifest
 used by React Native's autolinker and resolves the published Shopify Swift SDK.
 

@@ -78,6 +78,8 @@ export type TelemetryProduct =
 
 export type TelemetryPlatform = 'web';
 
+export type TelemetryPresentation = 'inline' | 'window';
+
 export interface TelemetryErrorMetric {
   category: TelemetryErrorCategory;
   stage: TelemetryErrorStage;
@@ -85,11 +87,13 @@ export interface TelemetryErrorMetric {
   reason?: TelemetryErrorReason;
   retryable: boolean;
   isRetry?: boolean;
+  presentation?: TelemetryPresentation;
 }
 
 export interface TelemetryProtocolDecodeErrorMetric {
   method: string;
   failureType: TelemetryDecodeFailureType;
+  presentation?: TelemetryPresentation;
 }
 
 export interface TelemetryNavigationRetryMetric {
@@ -101,12 +105,14 @@ export interface TelemetryNavigationDurationMetric {
   milliseconds: number;
   result: TelemetryNavigationDurationResult;
   preloaded: boolean;
+  presentation?: TelemetryPresentation;
 }
 
 export interface TelemetryReadyDurationMetric {
   milliseconds: number;
   result: TelemetryReadyDurationResult;
   preloaded: boolean;
+  presentation?: TelemetryPresentation;
 }
 
 export interface CheckoutKitTelemetry {

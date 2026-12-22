@@ -61,7 +61,7 @@ preloads remain shared across checkout entry points, not scoped to individual vi
 
 ## Install
 
-Install Checkout Kit for Swift `4.2.0`:
+Install Checkout Kit for Swift `4.2.1`:
 
 ### Swift Package Manager
 
@@ -75,7 +75,7 @@ Or add it to `Package.swift`:
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/Shopify/checkout-kit", exact: "4.2.0")
+  .package(url: "https://github.com/Shopify/checkout-kit", exact: "4.2.1")
 ]
 ```
 

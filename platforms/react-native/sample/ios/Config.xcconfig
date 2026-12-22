@@ -1,2 +1,3 @@
+#include? "ReactNativeSPM/ReactNativeSPM.xcconfig"
 APPLE_PAY_MERCHANT_IDENTIFIER =
 #include? "Storefront.xcconfig"

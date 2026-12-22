@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EmbeddedCheckoutProtocol } from "@shopify/embedded-checkout-protocol";
+import { createCheckoutKitTelemetryForTesting } from "@shopify/checkout-kit-telemetry";
+import { overrideTelemetryFactoryForTesting } from "@shopify/checkout-kit-core/checkout/telemetry";
 import "../register";
 import type { ShopifyCheckout } from "../shopify-checkout";
 
@@ -19,6 +21,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  overrideTelemetryFactoryForTesting(undefined);
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -378,4 +381,206 @@ describe.skipIf(!__CHECKOUT_EXPERIMENT_INLINE__)("inline checkout", () => {
       expect(loading(checkout)).toBeNull();
     },
   );
+
+  it("tags inline ready, navigation, decode, and error metrics with presentation inline", async () => {
+    const telemetry = createCheckoutKitTelemetryForTesting({
+      sdkVersion: "test",
+      exportIntervalMs: 0,
+      fetch: vi.fn().mockResolvedValue({ ok: true }),
+    });
+    overrideTelemetryFactoryForTesting(() => telemetry);
+    const readySpy = vi.spyOn(telemetry, "recordReadyDuration");
+    const navigationSpy = vi.spyOn(telemetry, "recordNavigationDuration");
+    const decodeSpy = vi.spyOn(telemetry, "recordProtocolDecodeError");
+    const errorSpy = vi.spyOn(telemetry, "recordError");
+
+    const { checkout } = setup();
+    checkout.telemetry = true;
+    checkout.open();
+    const source = frame(checkout).contentWindow!;
+    vi.spyOn(source, "postMessage").mockImplementation(() => {});
+
+    send(source, "ec.ready", { delegate: [] }, "ready-1");
+    send(source, "ec.start", { checkout: snapshot() });
+    send(source, "ec.start", { checkout: { invalid: true } });
+    send(source, "ec.error", {
+      error: {
+        ucp: { version: EmbeddedCheckoutProtocol.specVersion, status: "error" },
+        messages: [
+          {
+            type: "error",
+            code: "invalid_cart",
+            content: "Cart unavailable",
+            severity: "unrecoverable",
+          },
+        ],
+      },
+    });
+
+    await vi.waitFor(() => expect(errorSpy).toHaveBeenCalledOnce());
+    expect(readySpy).toHaveBeenCalledWith({
+      milliseconds: expect.any(Number),
+      result: "ready",
+      preloaded: false,
+      presentation: "inline",
+    });
+    expect(navigationSpy).toHaveBeenCalledWith({
+      milliseconds: expect.any(Number),
+      result: "success",
+      preloaded: false,
+      presentation: "inline",
+    });
+    expect(decodeSpy).toHaveBeenCalledWith({
+      method: "ec.start",
+      failureType: "params",
+      presentation: "inline",
+    });
+    expect(errorSpy).toHaveBeenCalledWith({
+      category: "protocol",
+      stage: "message",
+      code: "terminal_error",
+      reason: "invalid_cart",
+      retryable: false,
+      isRetry: false,
+      presentation: "inline",
+    });
+  });
+
+  it("records a telemetry-only timeout when an inline frame never sends ec.ready", () => {
+    vi.useFakeTimers();
+    try {
+      const telemetry = createCheckoutKitTelemetryForTesting({
+        sdkVersion: "test",
+        exportIntervalMs: 0,
+        fetch: vi.fn().mockResolvedValue({ ok: true }),
+      });
+      overrideTelemetryFactoryForTesting(() => telemetry);
+      const errorSpy = vi.spyOn(telemetry, "recordError");
+      const readySpy = vi.spyOn(telemetry, "recordReadyDuration");
+      const errorEvent = vi.fn();
+      const closeEvent = vi.fn();
+
+      const { checkout } = setup();
+      checkout.telemetry = true;
+      checkout.addEventListener("error", errorEvent);
+      checkout.addEventListener("close", closeEvent);
+      checkout.open();
+
+      // Simulate a CSP frame-ancestors block: load fires on the error document, ec.ready never arrives.
+      frame(checkout).dispatchEvent(new Event("load"));
+      expect(loading(checkout)).toBeNull();
+
+      vi.advanceTimersByTime(14_999);
+      expect(errorSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(errorSpy).toHaveBeenCalledExactlyOnceWith({
+        category: "navigation",
+        stage: "load",
+        code: "timeout",
+        retryable: true,
+        isRetry: false,
+        presentation: "inline",
+      });
+      expect(errorEvent).not.toHaveBeenCalled();
+      expect(closeEvent).not.toHaveBeenCalled();
+      expect(frame(checkout)).not.toBeNull();
+
+      checkout.close();
+      expect(readySpy).toHaveBeenCalledExactlyOnceWith({
+        milliseconds: expect.any(Number),
+        result: "not_ready",
+        preloaded: false,
+        presentation: "inline",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["ready", "start", "close", "disconnect", "telemetry-off"] as const)(
+    "cancels the inline readiness timeout on %s",
+    async (action) => {
+      vi.useFakeTimers();
+      try {
+        const telemetry = createCheckoutKitTelemetryForTesting({
+          sdkVersion: "test",
+          exportIntervalMs: 0,
+          fetch: vi.fn().mockResolvedValue({ ok: true }),
+        });
+        overrideTelemetryFactoryForTesting(() => telemetry);
+        const errorSpy = vi.spyOn(telemetry, "recordError");
+
+        const { checkout } = setup();
+        checkout.telemetry = true;
+        checkout.open();
+
+        if (action === "ready") {
+          const source = frame(checkout).contentWindow!;
+          vi.spyOn(source, "postMessage").mockImplementation(() => {});
+          send(source, "ec.ready", { delegate: [] }, "ready-1");
+          await vi.advanceTimersByTimeAsync(0);
+        } else if (action === "start") {
+          send(frame(checkout).contentWindow!, "ec.start", { checkout: snapshot() });
+          await vi.advanceTimersByTimeAsync(0);
+        } else if (action === "close") {
+          checkout.close();
+        } else if (action === "disconnect") {
+          checkout.remove();
+        } else {
+          checkout.telemetry = false;
+        }
+
+        vi.advanceTimersByTime(20_000);
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("cancels the inline readiness timeout on ec.error", async () => {
+    vi.useFakeTimers();
+    try {
+      const telemetry = createCheckoutKitTelemetryForTesting({
+        sdkVersion: "test",
+        exportIntervalMs: 0,
+        fetch: vi.fn().mockResolvedValue({ ok: true }),
+      });
+      overrideTelemetryFactoryForTesting(() => telemetry);
+      const errorSpy = vi.spyOn(telemetry, "recordError");
+
+      const { checkout } = setup();
+      checkout.telemetry = true;
+      checkout.open();
+
+      send(frame(checkout).contentWindow!, "ec.error", {
+        error: {
+          ucp: { version: EmbeddedCheckoutProtocol.specVersion, status: "error" },
+          messages: [
+            {
+              type: "error",
+              code: "invalid_cart",
+              content: "Cart unavailable",
+              severity: "unrecoverable",
+            },
+          ],
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      vi.advanceTimersByTime(20_000);
+      expect(errorSpy).toHaveBeenCalledExactlyOnceWith({
+        category: "protocol",
+        stage: "message",
+        code: "terminal_error",
+        reason: "invalid_cart",
+        retryable: false,
+        isRetry: false,
+        presentation: "inline",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

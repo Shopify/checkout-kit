@@ -106,8 +106,9 @@ export class Host {
     return this.#target?.origin;
   }
 
-  receive({ data, source, origin }: HostMessage): void {
-    if (!source || this.#closed) return;
+  /** Returns once the message's replies are posted, when any of them waits on a later answer. */
+  receive({ data, source, origin }: HostMessage): Promise<void> | undefined {
+    if (!source || this.#closed) return undefined;
     this.#revision += 1;
     this.#current = { source, origin };
     const before = this.#handshakes;
@@ -118,8 +119,9 @@ export class Host {
     const handshake = this.#handshakes === before ? undefined : this.#handshakes;
     // A session error tears down at once, not after the frame's other requests are answered.
     if (this.#teardown) this.#flush();
-    if (replied) void replied.then(() => this.#received(handshake));
-    else this.#received(handshake);
+    if (replied) return replied.then(() => this.#received(handshake));
+    this.#received(handshake);
+    return undefined;
   }
 
   // What the host was holding for the page is let go, though the page may keep a pending answer.

@@ -16,6 +16,7 @@ import {
   notificationDescriptors as publicNotificationDescriptors,
   requestDescriptors as publicRequestDescriptors,
 } from '@shopify/embedded-checkout-protocol/notifications';
+import {embeddedCheckoutMethods as publicMethods} from '@shopify/embedded-checkout-protocol/methods';
 import {url as publicUrl} from '@shopify/embedded-checkout-protocol/url';
 
 import {EmbeddedCheckoutProtocol} from '../src/embedded_checkout_protocol';
@@ -26,6 +27,7 @@ import {
   notificationDescriptors,
   requestDescriptors,
 } from '../src/generated/ProtocolNotifications';
+import {embeddedCheckoutMethods} from '../src/generated/ProtocolMethods';
 
 describe('package exports', () => {
   test('accepts public type imports and rejects generated source imports', () => {
@@ -64,5 +66,9 @@ describe('package exports', () => {
 
   test('exports the protocol URL helper', () => {
     expect(publicUrl).toBe(url);
+  });
+
+  test('exports protocol method names without pulling in codecs', () => {
+    expect(publicMethods).toBe(embeddedCheckoutMethods);
   });
 });

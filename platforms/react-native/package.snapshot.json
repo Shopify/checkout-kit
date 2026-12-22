@@ -43,6 +43,8 @@
   "node_modules/@shopify/embedded-checkout-protocol/src/generated/Models.ts",
   "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolCodecs.d.ts",
   "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolCodecs.ts",
+  "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolMethods.d.ts",
+  "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolMethods.ts",
   "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolNotifications.d.ts",
   "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolNotifications.ts",
   "node_modules/@shopify/embedded-checkout-protocol/src/generated/ProtocolRenameMap.ts",

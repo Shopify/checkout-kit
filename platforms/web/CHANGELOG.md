@@ -22,6 +22,7 @@
 - Open `mailto:` and `tel:` links from checkout without spawning a blank tab in Safari.
 - The overlay no longer opens when the page hides an element that the checkout element is in with `display: none`, as when the page hides the element itself, or when the element is in content that the browser does not show, such as a closed `<details>` or an element with `hidden="until-found"` or `content-visibility: hidden`. When the page hides that element, or the `overlay` part, while the overlay shows, the overlay comes down. The checkout stays open with no overlay, and the page stays usable. Before, the overlay could not be seen, but the page could not be used until the checkout closed.
 - Open `<shopify-universal-checkout>`'s popup at 480 × 820, sized to universal checkout's single-column layout, instead of 600 × 600. The popup fits the screen it opens on: at most the screen's available width and 90% of its available height, and it is centred on that screen. `--shopify-checkout-dialog-width` and `--shopify-checkout-dialog-height` still override the size, within the same limits. `<shopify-checkout>`'s popup is unchanged.
+- Prevent Shop Pay and Universal Checkout from reporting the previous cart when checkout reopens in the same window while the Embedded Protocol is loading.
 
 ## 4.0.1
 

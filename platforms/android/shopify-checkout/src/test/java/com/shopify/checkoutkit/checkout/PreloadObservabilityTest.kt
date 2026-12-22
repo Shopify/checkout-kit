@@ -893,6 +893,136 @@ class PreloadObservabilityTest {
         assertThat(replacementStates).containsExactly(PreloadState.Loading, PreloadState.Ready)
     }
 
+    @Test
+    fun `second checkout for same URL past ttl holds expired until presented preload is dismissed`() =
+        assertHeldStateOnDismissal(PreloadState.IdleReason.Expired) { _, _ -> }
+
+    @Test
+    fun `completion of a presented preload with an expired held state reports invalidated at dismissal`() =
+        assertProtocolHeldState(PreloadState.IdleReason.Invalidated, EC_COMPLETE_MESSAGE)
+
+    @Test
+    fun `completion in a second checkout for the same URL updates an expired held state to invalidated`() =
+        assertProtocolHeldState(PreloadState.IdleReason.Invalidated, EC_COMPLETE_MESSAGE, onSecond = true)
+
+    @Config(sdk = [26])
+    @Test
+    fun `renderer termination of a presented preload with an expired held state reports invalidated at dismissal`() =
+        assertHeldStateOnDismissal(PreloadState.IdleReason.Invalidated) { first, _ -> terminateRenderer(first) }
+
+    @Test
+    fun `terminal ec error of a presented preload with an expired held state reports invalidated while main queue is held`() =
+        assertProtocolHeldState(PreloadState.IdleReason.Invalidated, EC_ERROR_MESSAGE)
+
+    @Test
+    fun `terminal ec error of a presented preload with an expired held state reports invalidated after main queue drains`() =
+        assertProtocolHeldState(PreloadState.IdleReason.Invalidated, EC_ERROR_MESSAGE, drainMain = true)
+
+    @Test
+    fun `terminal ec error of a presented preload still in cache discards it as invalidated while main queue is held`() {
+        val transport = CheckoutCompletionCacheTest.ProtocolThreadTransport(sourceOrigin = CHECKOUT_ORIGIN)
+        val states = preloadObserved(transport)
+        val first = ShopifyCheckout.create(url, activity, transport) {}
+        val failedView = first.currentWebView()
+        ShadowLooper.shadowMainLooper().idle()
+        transport.receiveOnProtocolThread(EC_ERROR_MESSAGE)
+        first.destroy()
+        assertThat(CheckoutWebView.hasCacheEntryForTesting()).isFalse()
+        assertThat(shadowOf(failedView).wasDestroyCalled()).isTrue()
+        assertThat(states).containsExactly(PreloadState.Loading, PreloadState.Idle(PreloadState.IdleReason.Invalidated))
+        ShadowLooper.shadowMainLooper().idle()
+        assertThat(states).hasSize(2)
+    }
+
+    @Test
+    fun `background preload with queued terminal ec error is skipped on take and still reports failed`() {
+        val transport = CheckoutCompletionCacheTest.ProtocolThreadTransport(sourceOrigin = CHECKOUT_ORIGIN)
+        val states = preloadObserved(transport)
+        val failedView = CheckoutWebView.cachedPreloadViewForTesting()!!
+        transport.receiveOnProtocolThread(EC_ERROR_MESSAGE)
+        val opened = ShopifyCheckout.create(url, activity, FakeWebMessageTransport()) {}
+        ShadowLooper.shadowMainLooper().idle()
+        assertThat(opened.currentWebView()).isNotSameAs(failedView)
+        assertThat(shadowOf(failedView).wasDestroyCalled()).isTrue()
+        assertThat(states).containsExactly(
+            PreloadState.Loading,
+            PreloadState.Failed(PreloadState.FailureReason.ProtocolError, "Checkout sent a terminal protocol error."),
+        )
+        opened.destroy()
+    }
+
+    @Test
+    fun `navigation error of a presented preload with an expired held state reports invalidated at dismissal`() =
+        assertHeldStateOnDismissal(PreloadState.IdleReason.Invalidated) { first, _ ->
+            val view = first.currentWebView()
+            val req = mock<WebResourceRequest> {
+                whenever(it.isForMainFrame).thenReturn(true)
+                whenever(it.url).thenReturn(Uri.parse(url))
+            }
+            val err = mock<WebResourceError> { whenever(it.description).thenReturn("net error") }
+            shadowOf(view).webViewClient.onReceivedError(view, req, err)
+            ShadowLooper.shadowMainLooper().idle()
+        }
+
+    @Config(sdk = [26])
+    @Test
+    fun `failure of a second checkout does not overwrite another view's expired held state`() =
+        assertHeldStateOnDismissal(PreloadState.IdleReason.Expired) { _, second -> terminateRenderer(second) }
+
+    @Test
+    fun `terminal ec error of a second checkout does not overwrite another view's expired held state`() =
+        assertProtocolHeldState(PreloadState.IdleReason.Expired, EC_ERROR_MESSAGE, onSecond = true)
+
+    private fun terminateRenderer(checkout: ShopifyCheckout) {
+        checkout.currentWebView().let { shadowOf(it).webViewClient.onRenderProcessGone(it, mock()) }
+        ShadowLooper.shadowMainLooper().idle()
+    }
+
+    private fun preloadObserved(transport: WebMessageTransport): List<PreloadState> = mutableListOf<PreloadState>().also { states ->
+        CheckoutService.preload(url, activity, transport) { states += it }
+        ShadowLooper.shadowMainLooper().idle()
+    }
+
+    private fun assertProtocolHeldState(
+        expected: PreloadState.IdleReason,
+        message: String,
+        onSecond: Boolean = false,
+        drainMain: Boolean = false,
+    ) {
+        val transport = CheckoutCompletionCacheTest.ProtocolThreadTransport(sourceOrigin = CHECKOUT_ORIGIN)
+        val (first, second) = if (onSecond) webMessageTransport to transport else transport to FakeWebMessageTransport()
+        assertHeldStateOnDismissal(expected, first, second) { _, _ ->
+            transport.receiveOnProtocolThread(message)
+            if (drainMain) ShadowLooper.shadowMainLooper().idle()
+        }
+    }
+
+    private fun assertHeldStateOnDismissal(
+        expected: PreloadState.IdleReason,
+        firstTransport: WebMessageTransport = webMessageTransport,
+        secondTransport: WebMessageTransport = FakeWebMessageTransport(),
+        action: (first: ShopifyCheckout, second: ShopifyCheckout) -> Unit,
+    ) {
+        var now = 1_000L
+        CheckoutWebView.cacheClock = object : PreloadCache.Clock() {
+            override fun elapsedRealtime(): Long = now
+        }
+        val states = preloadObserved(firstTransport)
+        val first = ShopifyCheckout.create(url, activity, firstTransport) {}
+        ShadowLooper.shadowMainLooper().idle()
+        now += 5 * 60 * 1000L
+        val second = ShopifyCheckout.create(url, activity, secondTransport) {}
+        ShadowLooper.shadowMainLooper().idle()
+        assertThat(CheckoutWebView.hasCacheEntryForTesting()).isFalse()
+        action(first, second)
+        assertThat(states).containsExactly(PreloadState.Loading)
+        first.destroy()
+        second.destroy()
+        assertThat(states).containsExactly(PreloadState.Loading, PreloadState.Idle(expected))
+        ShadowLooper.shadowMainLooper().idle()
+        assertThat(states).hasSize(2)
+    }
+
     private fun callbackOnlyPreload(states: MutableList<PreloadState>): WeakReference<CheckoutPreload> {
         val preload = CheckoutService.preload(url, activity, webMessageTransport) { states.add(it) }!!
         ShadowLooper.shadowMainLooper().idle()
@@ -942,8 +1072,15 @@ class PreloadObservabilityTest {
     }
 
     private companion object {
+        const val CHECKOUT_ORIGIN = "https://checkout.shopify.com"
         const val EC_READY_ID = "ready-1"
         const val EC_READY_MESSAGE = """{"jsonrpc":"2.0","method":"ec.ready","id":"$EC_READY_ID","params":{"delegate":[]}}"""
+        const val EC_COMPLETE_MESSAGE = """{"jsonrpc":"2.0","method":"ec.complete","params":{"checkout":{""" +
+            """"id":"chk1","currency":"USD","status":"completed","line_items":[],"links":[],"totals":[],""" +
+            """"ucp":{"payment_handlers":{},"version":"${CheckoutProtocol.SPEC_VERSION}"}}}}"""
+        const val EC_ERROR_MESSAGE = """{"jsonrpc":"2.0","method":"ec.error","params":{"error":{""" +
+            """"ucp":{"version":"${CheckoutProtocol.SPEC_VERSION}","status":"error"},""" +
+            """"messages":[{"type":"error","code":"cart_completed","content":"Session failed","severity":"unrecoverable"}]}}}"""
         const val MARKER_MESSAGE = """{"jsonrpc":"2.0","method":"ec.messages.change","params":{"checkout":""" +
             """{"id":"chk1","currency":"USD","status":"incomplete","line_items":[],"totals":[],"links":[],""" +
             """"ucp":{"payment_handlers":{},"version":"1.0"}}}}"""

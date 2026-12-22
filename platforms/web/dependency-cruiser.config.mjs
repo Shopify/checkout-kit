@@ -43,6 +43,22 @@ export default {
       to: { path: "^src/" },
     },
     {
+      name: "accelerated-checkout-buttons-does-not-import-sibling-components",
+      comment:
+        "Accelerated checkout buttons stay independent of sibling components so CDN chunks stay isolated.",
+      severity: "error",
+      from: { path: "^components/shopify-accelerated-checkout-buttons/" },
+      to: { path: "^components/(?!shopify-accelerated-checkout-buttons/)" },
+    },
+    {
+      name: "sibling-components-do-not-import-accelerated-checkout-buttons",
+      comment:
+        "Sibling components must not import accelerated checkout buttons, keeping their CDN chunks and npm build isolated.",
+      severity: "error",
+      from: { path: "^components/(?!shopify-accelerated-checkout-buttons/)" },
+      to: { path: "^components/shopify-accelerated-checkout-buttons/" },
+    },
+    {
       name: "no-circular-runtime-dependencies",
       comment: "Runtime source modules must not participate in circular dependencies.",
       severity: "error",

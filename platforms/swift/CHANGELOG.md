@@ -1,5 +1,22 @@
 # Checkout Kit for Swift changelog
 
+## 4.2.1
+
+### Patch Changes
+
+- Send the correct province for Apple Pay shipping addresses in US territories when Contacts supplies a localized country name.
+- Deliver checkout start, update, and complete events to `CheckoutDelegate` in the order checkout sends them, so `checkoutDidUpdate` no longer reports an older checkout after a newer one.
+- `4.2.0` is the last release of `ShopifyCheckoutKit` and `ShopifyCheckoutKit/AcceleratedCheckouts` on CocoaPods Trunk. Later releases ship only through Swift Package Manager. To get them, remove the pods from your `Podfile` and add the `https://github.com/Shopify/checkout-kit` package in Xcode or in your `Package.swift`.
+- Discard a preload of the completed checkout also when that checkout has its own appearance, when the accelerated checkout buttons opened it, or when the app changed its appearance after it opened checkout. A buyer could otherwise open the completed checkout again from that preload.
+- Keep a new preload when the keep-alive check or the expiry of an earlier preload finishes late. The kit could report the new preload as failed or expired and discard it, or report a failure for a preloaded checkout that was already open.
+- Keep a preload handle out of idle while its checkout is presented, when the app starts a second checkout for another URL, or for the same URL after the preload's lifetime ends. The handle now reports the idle state when the buyer closes the presented checkout, as on Android, or when the app releases a checkout that it did not present. Until then, a live presented checkout still reports ready when it finishes loading, while a failed or completed one does not. If the presented checkout fails or the buyer completes that cart, the handle reports it as invalidated, not expired.
+- Give a second checkout controller its own web view when another controller already presents the preloaded checkout. The second controller used to share the presented view, and the first controller's cleanup left it with an empty page and no callbacks.
+- Keep `ShopifyCheckout.present` from opening a second checkout when a preload `onStateChange` handler calls `present` on `.idle` while another presentation is starting. The re-entrant call now returns the first checkout controller.
+- Report the failure and close checkout when the kit refuses an insecure or malformed checkout URL. Checkout used to stay open with an empty page, and a SwiftUI `onFail` handler did not run.
+- Clear `client`, `linkActionProvider`, and `viewDelegate` on a cached preloaded view when a checkout controller is released without dismissal cleanup, and clean up the view for dismissal when the cache does not keep it.
+- Report a bounded `reason` on terminal checkout errors while preserving the `terminal_error` code. Include the build type with diagnostic metrics.
+- Stop recording checkout error metrics when the web content process ends or a terminal `ec.error` arrives for a preloaded checkout that the buyer never opened, also after the preload's lifetime ends.
+
 ## 4.2.0
 
 ### Minor Changes

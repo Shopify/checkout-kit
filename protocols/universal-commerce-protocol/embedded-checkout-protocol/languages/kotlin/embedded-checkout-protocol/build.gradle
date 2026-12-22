@@ -48,6 +48,8 @@ dependencies {
 
     testImplementation libs.junit
     testImplementation libs.assertj.core
+    testImplementation libs.kotest.property
+    testImplementation libs.kotlinx.coroutines.test
 
     api libs.kotlin.stdlib
     api libs.kotlinx.serialization.json

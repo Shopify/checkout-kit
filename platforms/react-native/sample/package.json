@@ -45,7 +45,11 @@
   "devDependencies": {
     "@babel/core": "^7.29.7",
     "@babel/runtime": "^7.27.6",
+    "@react-native-community/cli": "21.1.1",
+    "@react-native-community/cli-platform-android": "21.1.1",
+    "@react-native-community/cli-platform-ios": "21.1.1",
     "@react-native-masked-view/masked-view": "^0.3.2",
+    "@react-native/community-cli-plugin": "0.89.0",
     "@types/react-native-vector-icons": "^6.4.18",
     "setimmediate": "^1.0.5"
   },

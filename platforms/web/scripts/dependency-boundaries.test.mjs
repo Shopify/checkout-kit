@@ -29,6 +29,18 @@ test("Web dependency boundaries", async (t) => {
       [],
     ],
     [
+      "accelerated checkout buttons cannot import sibling components",
+      "components/shopify-accelerated-checkout-buttons/src/sibling.ts",
+      "@shopify/checkout-kit-checkout",
+      ["accelerated-checkout-buttons-does-not-import-sibling-components"],
+    ],
+    [
+      "sibling components cannot import accelerated checkout buttons",
+      "components/shopify-checkout/src/wallets.ts",
+      "@shopify/checkout-kit-accelerated-checkout-buttons",
+      ["sibling-components-do-not-import-accelerated-checkout-buttons"],
+    ],
+    [
       "component uses its own implementation",
       "components/shopify-checkout/src/local.ts",
       "./implementation",
@@ -118,6 +130,11 @@ test("Web dependency boundaries", async (t) => {
       ".": "./src/index.ts",
       "./register": "./src/register.ts",
     });
+    workspace(
+      "components/shopify-accelerated-checkout-buttons",
+      "@shopify/checkout-kit-accelerated-checkout-buttons",
+      { ".": "./src/index.ts", "./register": "./src/register.ts" },
+    );
     workspace("components/example", "@shopify/example", { ".": "./src/index.ts" });
     workspace("internal/core", "@shopify/checkout-kit-core", {
       "./checkout": "./checkout/src/index.ts",
@@ -131,6 +148,8 @@ test("Web dependency boundaries", async (t) => {
       "components/shopify-checkout/src/index.ts",
       "components/shopify-checkout/src/register.ts",
       "components/shopify-checkout/src/implementation.ts",
+      "components/shopify-accelerated-checkout-buttons/src/index.ts",
+      "components/shopify-accelerated-checkout-buttons/src/register.ts",
       "components/example/src/index.ts",
       "components/example/src/implementation.ts",
       "internal/core/checkout/src/index.ts",

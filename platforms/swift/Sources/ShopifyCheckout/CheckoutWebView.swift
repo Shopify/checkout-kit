@@ -58,10 +58,13 @@ final class PreloadCache {
     /// use, so its handle reports the state when the view is dismissed rather than mid-session.
     private struct HeldState {
         weak var view: CheckoutWebView?
+        /// The checkout URL of the removed entry. Another view can show that checkout and complete it.
+        let checkoutURL: URL
         let state: PreloadState
     }
 
     private var heldState: HeldState?
+    private var pendingCompletions: [(id: UUID, view: CheckoutWebView, waiters: [() -> Void])] = []
 
     init(now: @escaping () -> Date = Date.init) {
         self.now = now
@@ -111,18 +114,18 @@ final class PreloadCache {
             if configuration.logLevel == .debug {
                 configuration.logger.log(CheckoutWebView.preloadStateHeldLogMessage)
             }
-            heldState = HeldState(view: cached.view, state: state)
+            heldState = HeldState(view: cached.view, checkoutURL: cached.key.url, state: state)
         } else {
             transition(to: state)
         }
     }
 
     func view(for key: PreloadKey) -> CheckoutWebView? {
-        guard let cached = entry, cached.key == key, !cached.isStale else {
-            let missed = entry
-            invalidate()
-            if let missed {
-                transition(to: .idle(reason: missed.isStale ? .expired : .invalidated))
+        guard let cached = entry, cached.key == key, !cached.isStale, !cached.view.hasCompleted else {
+            // A miss is an eviction: a presented view holds the state until its presentation ends.
+            if let missed = entry {
+                let reason: PreloadState.IdleReason = missed.isStale && !missed.view.hasCompleted ? .expired : .invalidated
+                evict(with: .idle(reason: reason))
             }
             return nil
         }
@@ -155,6 +158,10 @@ final class PreloadCache {
         guard let cached = entry, cached.view === view else {
             return false
         }
+        guard !cached.view.hasCompleted else {
+            evict(with: .idle(reason: .invalidated))
+            return false
+        }
         guard !cached.isStale else {
             expire()
             return false
@@ -164,12 +171,88 @@ final class PreloadCache {
         return true
     }
 
-    /// Ends a presentation whose controller the app released without the cleanup of a dismissal,
-    /// for example before it showed checkout. Does what that cleanup does for the cache.
+    /// Marks `view` completed and updates any matching cached view or held state to `.invalidated`.
+    func checkoutDidComplete(in view: CheckoutWebView) {
+        view.hasCompleted = true
+        if let cached = entry, cached.view === view || showsSameCheckout(view, as: cached.key.url) {
+            cached.view.hasCompleted = true
+        }
+        guard let held = heldState, held.view === view || showsSameCheckout(view, as: held.checkoutURL) else { return }
+        held.view?.hasCompleted = true
+        heldState = HeldState(view: held.view, checkoutURL: held.checkoutURL, state: .idle(reason: .invalidated))
+    }
+
+    /// Replaces a state held for `view` with `.invalidated` when that exact view fails.
+    func viewDidFail(_ view: CheckoutWebView) {
+        guard let held = heldState, held.view === view else { return }
+        heldState = HeldState(view: held.view, checkoutURL: held.checkoutURL, state: .idle(reason: .invalidated))
+    }
+
+    /// Records a queued `ec.complete` in `view` until `endPendingCompletion(id:)` runs.
+    func beginPendingCompletion(in view: CheckoutWebView) -> UUID {
+        let id = UUID()
+        pendingCompletions.append((id: id, view: view, waiters: []))
+        return id
+    }
+
+    func endPendingCompletion(id: UUID) {
+        guard let index = pendingCompletions.firstIndex(where: { $0.id == id }) else { return }
+        let waiters = pendingCompletions.remove(at: index).waiters
+        for waiter in waiters {
+            waiter()
+        }
+    }
+
+    /// Reports `.ready` for a live cached or held presented view; ignores failed or completed views
+    /// and defers while a matching completion is pending in another view.
+    func viewDidBecomeReady(_ view: CheckoutWebView) {
+        guard !view.hasFailed, !view.hasCompleted, let checkoutURL = checkoutURLForReadyView(view) else { return }
+        if let index = pendingCompletions.lastIndex(where: {
+            $0.view === view || showsSameCheckout($0.view, as: checkoutURL)
+        }) {
+            pendingCompletions[index].waiters.append { [weak self, weak view] in
+                guard let self, let view else { return }
+                self.viewDidBecomeReady(view)
+            }
+            return
+        }
+        transition(to: .ready)
+    }
+
+    private func checkoutURLForReadyView(_ view: CheckoutWebView) -> URL? {
+        if let cached = entry, cached.view === view, !isExpired(cached) {
+            return cached.key.url
+        }
+        if let held = heldState, held.view === view, case .idle = held.state {
+            return held.checkoutURL
+        }
+        return nil
+    }
+
+    private func showsSameCheckout(_ view: CheckoutWebView, as checkoutURL: URL) -> Bool {
+        guard let url = view.loadedCheckoutURL, view.hasBeenPresented else { return false }
+        return CheckoutURLDecorator.undecorated(url) == CheckoutURLDecorator.undecorated(checkoutURL)
+    }
+
+    /// Ends a presentation of `view` for the cache and view when no controller presents it now.
+    ///
+    /// Called from `CheckoutWebViewController.cleanUpCheckoutView()` on dismissal, and from its
+    /// `deinit` when the app releases a controller without dismissing it (for example before
+    /// showing checkout). When the cache keeps `view`, clears presentation callbacks and removes it
+    /// from its superview; otherwise cleans it up for dismissal.
     func presentationDidEnd(for view: CheckoutWebView) {
-        // A later controller can present the cached view by now. Its own cleanup ends that presentation.
+        // A later controller can present the cached view before a released controller's deinit
+        // task runs. That controller's own cleanup ends its presentation.
         guard !view.isPresented else { return }
-        retainAfterPresentation(view)
+
+        if retainAfterPresentation(view) {
+            view.viewDelegate = nil
+            view.client = nil
+            view.linkActionProvider = nil
+            view.removeFromSuperview()
+        } else {
+            view.cleanUpForDismissal()
+        }
     }
 
     func invalidate() {
@@ -278,7 +361,8 @@ final class PreloadCache {
     }
 
     func expire() {
-        evict(with: .idle(reason: .expired))
+        let reason: PreloadState.IdleReason = entry?.view.hasCompleted == true ? .invalidated : .expired
+        evict(with: .idle(reason: reason))
     }
 
     /// A keep-alive call can fail after the cache stored a newer view, or after checkout took this
@@ -433,7 +517,7 @@ class CheckoutWebView: WKWebView {
     }
 
     /// Passes checkout's messages to `client` and the kit defaults, in the order checkout posted them.
-    private lazy var protocolClient = ComposedCheckoutCommunicationClient(defaults: defaultClientBindings)
+    lazy var protocolClient = ComposedCheckoutCommunicationClient(defaults: defaultClientBindings)
 
     var externalURLHandler: any ExternalURLHandling = UIApplicationExternalURLHandler()
     var linkActionProvider: ((CheckoutLink) -> CheckoutLinkAction)?
@@ -480,6 +564,9 @@ class CheckoutWebView: WKWebView {
         .on(CheckoutProtocol.complete) { [weak self] _ in
             guard let self else { return }
 
+            // Mark the completed view, any cached view of the same checkout, and any state held
+            // for it before inspecting the cache so expiry and late readiness see the completion.
+            CheckoutWebView.preloadCache.checkoutDidComplete(in: self)
             let cacheContainsCompletedView = CheckoutWebView.preloadCache.contains(self)
             // The app's completion callback runs first and can end the presentation, so read
             // `hasBeenPresented` here and not `isPresented`.
@@ -634,6 +721,12 @@ class CheckoutWebView: WKWebView {
     /// of whether it originated from `ec.error` or WebKit process termination.
     private var hasHandledTerminalFailure = false
 
+    /// Latches true when this view fails, so a late `ec.ready` does not report `.ready`.
+    private(set) var hasFailed = false
+
+    /// Latches true when checkout completes, so a miss or dismissal reports `.invalidated`.
+    var hasCompleted = false
+
     /// The checkout URL passed to `load(checkout:)`. Used to derive the trusted
     /// cart-url origin for incoming message validation.
     var loadedCheckoutURL: URL?
@@ -726,6 +819,7 @@ class CheckoutWebView: WKWebView {
         uiDelegate = nil
         viewDelegate = nil
         client = nil
+        linkActionProvider = nil
         removeFromSuperview()
         detachBridge()
     }
@@ -766,6 +860,8 @@ class CheckoutWebView: WKWebView {
         checkoutRequest = request
         didRetryCheckoutNavigation = false
         hasHandledTerminalFailure = false
+        hasFailed = false
+        hasCompleted = false
         navigationRetryReason = nil
         didCancelNavigationForHTTPError = false
         checkoutNavigation = load(request)
@@ -782,7 +878,11 @@ class CheckoutWebView: WKWebView {
         _ reason: PreloadState.FailureReason,
         message: String
     ) {
-        guard CheckoutWebView.preloadCache.contains(self) else { return }
+        hasFailed = true
+        guard CheckoutWebView.preloadCache.contains(self) else {
+            CheckoutWebView.preloadCache.viewDidFail(self)
+            return
+        }
 
         if hasBeenPresented {
             CheckoutWebView.preloadCache.evict(with: .idle(reason: .invalidated))
@@ -794,12 +894,15 @@ class CheckoutWebView: WKWebView {
     /// A preload is ready when checkout sends `ec.ready`, whether or not it has been presented.
     /// A page that is not checkout, such as a bot challenge, never sends `ec.ready`, so a finished
     /// navigation alone does not count. The cache ignores a repeated `.ready`.
+    ///
+    /// Ordered after pending notifications so `ec.ready` observes a prior `ec.error` or `ec.complete`.
     private func markPreloadReady(method: String?) {
-        guard method == CheckoutProtocol.ready.method,
-              CheckoutWebView.preloadCache.contains(self)
-        else { return }
+        guard method == CheckoutProtocol.ready.method else { return }
 
-        CheckoutWebView.preloadCache.transition(to: .ready)
+        protocolClient.afterPendingNotifications { [weak self] in
+            guard let self else { return }
+            CheckoutWebView.preloadCache.viewDidBecomeReady(self)
+        }
     }
 }
 
@@ -905,8 +1008,15 @@ extension CheckoutWebView: WKScriptMessageHandler {
             return
         }
 
+        let pendingCompletionID = method == CheckoutProtocol.complete.method
+            ? CheckoutWebView.preloadCache.beginPendingCompletion(in: self)
+            : nil
         protocolClient.receive(body) { [self] response in
             await checkoutBridge.sendResponse(self, messageBody: response)
+        } onProcessed: {
+            if let pendingCompletionID {
+                CheckoutWebView.preloadCache.endPendingCompletion(id: pendingCompletionID)
+            }
         }
     }
 

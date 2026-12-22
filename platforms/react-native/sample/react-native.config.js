@@ -17,12 +17,6 @@ module.exports = {
     '@react-native-masked-view/masked-view': {
       root: resolvePackageRoot('@react-native-masked-view/masked-view'),
     },
-    react: {
-      root: resolvePackageRoot('react'),
-    },
-    'react-native': {
-      root: resolvePackageRoot('react-native'),
-    },
     'react-native-get-random-values': {
       root: resolvePackageRoot('react-native-get-random-values'),
     },

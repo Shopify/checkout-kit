@@ -519,6 +519,47 @@ describe("Embedded Protocol host", () => {
     expect(posted).toEqual([]);
   });
 
+  it("returns nothing from receive when its replies post at once, there are none, or it's closed", () => {
+    const { host, posted, send } = setup();
+
+    expect(send(call("r1", "ep.ready_request"))).toBeUndefined();
+    expect(posted[0]).toEqual({ jsonrpc: "2.0", id: "r1", result: ok() });
+    expect(send(note("ep.update", { checkout: checkout("a") }))).toBeUndefined();
+
+    host.close();
+    expect(send(call("r2", "ep.ready_request"))).toBeUndefined();
+  });
+
+  it("returns from receive a promise that settles once a frame's replies are posted, when one waits on a later answer", async () => {
+    let answer!: () => void;
+    const { host, posted, send } = setup();
+    host.peer.handle(
+      "ep.auth_request",
+      () => new Promise((resolve) => (answer = () => resolve(ok({ credential: "token" })))),
+    );
+    let settled = false;
+
+    const replied = send([
+      call("a1", "ep.auth_request", { auth: { type: "jwt" } }),
+      call("x1", "ep.unknown_request"),
+    ]);
+    expect(replied).toBeInstanceOf(Promise);
+    void replied!.then(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(settled).toBe(false);
+    expect(posted).toEqual([]);
+
+    answer();
+    await replied;
+    expect(posted).toEqual([
+      [
+        { jsonrpc: "2.0", id: "a1", result: ok({ credential: "token" }) },
+        expect.objectContaining({ id: "x1", error: expect.objectContaining({ code: -32601 }) }),
+      ],
+    ]);
+    expect(settled).toBe(true);
+  });
+
   it("tears down on an ep.error with any message that isn't recoverable, and ignores one whose messages all are", () => {
     const { options, send } = setup();
 

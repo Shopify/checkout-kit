@@ -80,6 +80,9 @@ extension ShopifyCheckout {
 }
 
 @MainActor
+private var startingPresentations: [ObjectIdentifier: CheckoutViewController] = [:]
+
+@MainActor
 private func presentCheckout(checkout url: URL, from: UIViewController, delegate: (any CheckoutDelegate)?, client: (any CheckoutCommunicationProtocol)? = nil, entryPoint: MetaData.EntryPoint? = nil) -> CheckoutViewController {
     // Start at the root so calls from a checkout child or a modal above it share the same guard.
     var root = from
@@ -95,7 +98,25 @@ private func presentCheckout(checkout url: URL, from: UIViewController, delegate
         presented = current.presentedViewController
     }
 
-    let viewController = CheckoutViewController(checkout: url, delegate: delegate, client: client, entryPoint: entryPoint)
+    let rootID = ObjectIdentifier(root)
+    if let starting = startingPresentations[rootID] {
+        OSLogger.shared.warn("Checkout is already presented; ignoring duplicate presentation.")
+        return starting
+    }
+
+    defer {
+        startingPresentations.removeValue(forKey: rootID)
+    }
+
+    // Register before building the web view: evicting a mismatched preload runs onStateChange
+    // synchronously, and a re-entrant present() must see this presentation.
+    let viewController = CheckoutViewController(
+        checkout: url,
+        delegate: delegate,
+        client: client,
+        entryPoint: entryPoint,
+        beforeLoadingWebView: { startingPresentations[rootID] = $0 }
+    )
     from.present(viewController, animated: true)
     return viewController
 }

@@ -1,5 +1,5 @@
 [versions]
-checkoutKitAndroid = "4.1.1"
+checkoutKitAndroid = "4.1.2"
 # Version to publish for the standalone Embedded Checkout Protocol artifact.
 # Bump this first; it may be newer than Checkout Kit's dependency below.
 embeddedCheckoutProtocolAndroidRelease = "2026.08.25.1"
@@ -16,9 +16,11 @@ awaitility = "4.3.0"
 coil = "2.7.0"
 detekt = "1.23.8"
 koinAndroidCompose = "4.2.2"
+kotest = "5.9.1"
 kotlin = "2.4.10"
 kotlinStdlib = "2.0.21"
 kotlinxBinaryCompatibilityValidator = "0.18.2"
+kotlinxCoroutines = "1.9.0"
 kotlinxSerializationJson = "1.7.3"
 kotlinxSerializationJsonDemo = "1.11.0"
 ksp = "2.3.12"
@@ -72,7 +74,9 @@ detekt-formatting = { module = "io.gitlab.arturbosch.detekt:detekt-formatting", 
 embedded-checkout-protocol = { module = "com.shopify:embedded-checkout-protocol", version.ref = "embeddedCheckoutProtocolAndroid" }
 junit = { module = "junit:junit", version.ref = "junit" }
 koin-androidx-compose = { module = "io.insert-koin:koin-androidx-compose", version.ref = "koinAndroidCompose" }
+kotest-property = { module = "io.kotest:kotest-property", version.ref = "kotest" }
 kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlinStdlib" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 kotlinx-serialization-json-demo = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJsonDemo" }
 mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockitoCore" }

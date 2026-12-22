@@ -17,9 +17,9 @@ for ownership rules and the component-addition checklist.
 
 ## Getting started
 
-The development workspace and sample use React Native 0.88.0 with React 19.3.0.
+The development workspace and sample use React Native 0.89.0 with React 19.3.1.
 Use Node 22.13+ (or a supported newer LTS release), Xcode 26+, and JDK 17.
-The Android sample uses Gradle 9.4.1, Android SDK/Build Tools 37, and targets API 36.
+The Android sample uses Gradle 9.9.4, Android SDK/Build Tools 37, and targets API 37.
 TypeScript stays on 5.9 while the declaration bundler uses API Extractor's 5.9 compiler.
 
 The following commands run from `platforms/react-native`. The iOS sample and
@@ -99,7 +99,7 @@ JavaScript and do not need Metro. The picker, tags, and `--device` still work.
 CI builds Debug and Release and runs one SwiftPM checkout suite. Device archives,
 simulator install artifacts, and TestFlight builds also use SwiftPM.
 
-The sample's empty Podfile lets React Native CLI 20 discover its generated iOS
+The sample's empty Podfile lets React Native CLI 21 discover its generated iOS
 project. It declares no Pods, and automatic Pod installation is disabled.
 `pnpm sample test:ios` also uses SwiftPM with XcodeGen, while the published
 library still retains its podspec.

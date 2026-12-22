@@ -1,5 +1,6 @@
-import type {CodegenTypes, TurboModule} from 'react-native';
+import type {TurboModule} from 'react-native';
 import {TurboModuleRegistry} from 'react-native';
+import type {EventEmitter} from './codegen-types';
 
 type ColorsBaseSpec = {
   webViewBackgroundColor?: string;
@@ -62,8 +63,8 @@ type ConfigurationResultSpec = {
 };
 
 export interface Spec extends TurboModule {
-  readonly onDispatch: CodegenTypes.EventEmitter<string>;
-  readonly onPreloadStateChange: CodegenTypes.EventEmitter<string>;
+  readonly onDispatch: EventEmitter<string>;
+  readonly onPreloadStateChange: EventEmitter<string>;
 
   present(
     checkoutUrl: string,

@@ -15,18 +15,36 @@ public class CheckoutViewController: UINavigationController {
     }
 
     /// Shared initializer that lets SwiftUI inject instance-scoped configuration while package callers use the global default.
-    package init(checkout url: URL, configuration: Configuration = ShopifyCheckout.configuration, delegate: (any CheckoutDelegate)? = nil, client: (any CheckoutCommunicationProtocol)? = nil, entryPoint: MetaData.EntryPoint? = nil) {
-        let decoratedURL = CheckoutURLDecorator.decorate(url, configuration: configuration)
-        let rootViewController = CheckoutWebViewController(
-            checkoutURL: decoratedURL,
+    package convenience init(checkout url: URL, configuration: Configuration = ShopifyCheckout.configuration, delegate: (any CheckoutDelegate)? = nil, client: (any CheckoutCommunicationProtocol)? = nil, entryPoint: MetaData.EntryPoint? = nil) {
+        self.init(
+            checkout: url,
             configuration: configuration,
             delegate: delegate,
             client: client,
-            entryPoint: entryPoint
+            entryPoint: entryPoint,
+            beforeLoadingWebView: { _ in }
+        )
+    }
+
+    init(
+        checkout url: URL,
+        configuration: Configuration = ShopifyCheckout.configuration,
+        delegate: (any CheckoutDelegate)? = nil,
+        client: (any CheckoutCommunicationProtocol)? = nil,
+        entryPoint: MetaData.EntryPoint? = nil,
+        beforeLoadingWebView: @MainActor (CheckoutViewController) -> Void
+    ) {
+        let rootViewController = CheckoutWebViewController(
+            preparingCheckout: CheckoutURLDecorator.decorate(url, configuration: configuration),
+            configuration: configuration
         )
         super.init(rootViewController: rootViewController)
         configureNavigationBar(colorScheme: configuration.appearance.effectiveColorScheme)
         presentationController?.delegate = rootViewController
+
+        // A preload callback can immediately inspect the navigation stack returned by present().
+        beforeLoadingWebView(self)
+        rootViewController.loadCheckoutView(delegate: delegate, client: client, entryPoint: entryPoint)
     }
 
     private func configureNavigationBar(colorScheme: CheckoutColorScheme) {

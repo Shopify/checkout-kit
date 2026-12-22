@@ -25,6 +25,13 @@
       "measurement": "cdn",
       "softKiB": 250,
       "hardKiB": 275
+    },
+    "cdnLoader": {
+      "name": "CDN loader",
+      "measurement": "cdn",
+      "file": "checkout-kit.js",
+      "softKiB": 2.5,
+      "hardKiB": 3.5
     }
   },
   "react-native": {

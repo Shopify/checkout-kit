@@ -120,6 +120,109 @@ class PreloadObservabilityTests: XCTestCase {
         XCTAssertEqual(firstStates.values, [.loading])
     }
 
+    func testSecondCheckoutForAnotherURLHoldsInvalidatedUntilThePresentedPreloadIsDismissed() throws {
+        let (presented, states, second) = try presentPreloadEvictedByOtherCart()
+        defer { second.cleanUpCheckoutView() }
+        XCTAssertFalse(second.checkoutView === presented.checkoutView)
+        XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+        XCTAssertEqual(states.values, [.loading])
+        dismiss(presented)
+        XCTAssertEqual(states.values, [.loading, .idle(reason: .invalidated)])
+    }
+
+    func testPresentedPreloadThatASecondCheckoutRemovedStillReportsReady() throws {
+        let (presented, states, second) = try presentPreloadEvictedByOtherCart()
+        defer { second.cleanUpCheckoutView() }
+        let presentedView = try XCTUnwrap(presented.checkoutView)
+        let secondView = try XCTUnwrap(second.checkoutView)
+        acceptMessagesFromCheckout(presentedView)
+        acceptMessagesFromCheckout(secondView)
+        deliver(Self.readyBody, to: secondView)
+        XCTAssertEqual(states.values, [.loading])
+        deliver(Self.readyBody, to: presentedView)
+        XCTAssertEqual(states.values, [.loading, .ready])
+        dismiss(presented)
+        XCTAssertEqual(states.values, [.loading, .ready, .idle(reason: .invalidated)])
+    }
+
+    func testFailedPresentedPreloadIgnoresLateReadyBeforeDismissal() async throws {
+        try await assertLateReadyIgnored(after: Self.cartCompletedErrorBody) { controller, handled in controller.onFail = { _ in handled() } }
+    }
+
+    func testCompletedPresentedPreloadIgnoresLateReadyBeforeDismissal() async throws {
+        try await assertLateReadyIgnored(after: Self.completeBody) { controller, handled in controller.onComplete = { _ in handled() } }
+    }
+
+    func testSecondCheckoutForTheSameURLPastTheTTLHoldsExpiredUntilThePresentedPreloadIsDismissed() async throws {
+        try await withPresentedPreloadPastTTL { presented, states, second in
+            XCTAssertFalse(second.checkoutView === presented.checkoutView)
+            XCTAssertFalse(CheckoutWebView.preloadCache.hasEntry())
+            XCTAssertEqual(states.values, [.loading])
+            dismiss(presented)
+            XCTAssertEqual(states.values, [.loading, .idle(reason: .expired)])
+        }
+    }
+
+    func testCompletedCheckoutHeldPastTheTTLReportsInvalidatedAtDismissal() async throws {
+        try await withPresentedPreloadPastTTL { presented, states, _ in
+            let presentedView = try XCTUnwrap(presented.checkoutView)
+            _ = await presentedView.defaultsClient.process(Self.completeBody)
+            XCTAssertEqual(states.values, [.loading])
+            dismiss(presented)
+            XCTAssertEqual(states.values, [.loading, .idle(reason: .invalidated)])
+        }
+    }
+
+    private func assertLateReadyIgnored(
+        after terminalBody: String,
+        observe: (TestableCheckoutWebViewController, @escaping () -> Void) -> Void
+    ) async throws {
+        let (presented, states, second) = try presentPreloadEvictedByOtherCart()
+        defer { second.cleanUpCheckoutView() }
+        let presentedView = try XCTUnwrap(presented.checkoutView)
+        acceptMessagesFromCheckout(presentedView)
+        let handled = expectation(description: "terminal message handled")
+        observe(presented) { handled.fulfill() }
+        deliver(terminalBody, to: presentedView)
+        deliver(Self.readyBody, to: presentedView)
+        await fulfillment(of: [handled], timeout: 5.0)
+        await presentedView.protocolClient.drainPendingNotifications()
+        XCTAssertEqual(states.values, [.loading])
+        dismiss(presented)
+        XCTAssertEqual(states.values, [.loading, .idle(reason: .invalidated)])
+    }
+
+    private func presentPreloadEvictedByOtherCart() throws -> (TestableCheckoutWebViewController, StateLog, TestableCheckoutWebViewController) {
+        let (presented, states) = try presentPreloadedCheckout()
+        let otherURL = try XCTUnwrap(URL(string: "https://shopify1.shopify.com/checkouts/cn/other"))
+        return (presented, states, TestableCheckoutWebViewController(checkoutURL: CheckoutURLDecorator.decorate(otherURL), entryPoint: nil))
+    }
+
+    private func withPresentedPreloadPastTTL(
+        _ body: @MainActor (TestableCheckoutWebViewController, StateLog, TestableCheckoutWebViewController) async throws -> Void
+    ) async throws {
+        var now = Date()
+        CheckoutWebView.preloadCache.now = { now }
+        defer { CheckoutWebView.preloadCache.now = Date.init }
+        let (presented, states) = try presentPreloadedCheckout()
+        now.addTimeInterval(10 * 60)
+        let second = TestableCheckoutWebViewController(checkoutURL: CheckoutURLDecorator.decorate(url), entryPoint: nil)
+        defer { second.cleanUpCheckoutView() }
+        try await body(presented, states, second)
+    }
+
+    private func deliver(_ body: String, to view: CheckoutWebView) {
+        view.userContentController(WKUserContentController(), didReceive: MockScriptMessage(body: body))
+    }
+
+    private func dismiss(_ controller: TestableCheckoutWebViewController) {
+        controller.testIsBeingDismissed = true
+        controller.viewDidDisappear(true)
+    }
+
+    private static let cartCompletedErrorBody = #"{"jsonrpc":"2.0","method":"ec.error","params":{"error":{"ucp":{"status":"error","version":"\#(EmbeddedCheckoutProtocol.specVersion)"},"messages":[{"type":"error","code":"cart_completed","content":"Complete","severity":"unrecoverable"}]}}}"#
+    private static let completeBody = #"{"jsonrpc":"2.0","method":"ec.complete","params":{"checkout":{"currency":"USD","id":"c-1","line_items":[],"links":[],"status":"completed","totals":[],"ucp":{"payment_handlers":{},"version":"\#(EmbeddedCheckoutProtocol.specVersion)"}}}}"#
+
     /// Presents a controller that reuses a background preload, and records the preload's states.
     private func presentPreloadedCheckout() throws -> (TestableCheckoutWebViewController, StateLog) {
         let states = StateLog()
@@ -463,6 +566,7 @@ class PreloadObservabilityTests: XCTestCase {
         let cache = CheckoutWebView.preloadCache
         cache.now = { now }
         defer { cache.now = Date.init }
+        let preload = CheckoutPreload(cache: cache)
         let view = LoadedRequestObservableWebView()
         XCTAssertTrue(cache.store(view, for: PreloadKey(url: url, entryPoint: nil)))
         view.load(checkout: url, isPreload: true)
@@ -473,6 +577,8 @@ class PreloadObservabilityTests: XCTestCase {
         view.webViewWebContentProcessDidTerminate(view)
 
         XCTAssertTrue(telemetryRecorder.errors.isEmpty)
+        XCTAssertFalse(CheckoutWebView.for(checkout: url) === view)
+        XCTAssertEqual(preload.state, .idle(reason: .expired))
     }
 
     func testWebContentProcessTerminationOfAPresentedPreloadRecordsAnError() {

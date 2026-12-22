@@ -5,6 +5,7 @@ import {
   type Message,
 } from "@shopify/embedded-checkout-protocol";
 
+import { validateCheckoutMessageOrigin } from "@shopify/checkout-kit-core/checkout/presentation";
 import type { CheckoutProtocolMessageMap } from "@shopify/checkout-kit-core/checkout/types";
 import "./register";
 import type { ShopifyCheckout } from "./shopify-checkout";
@@ -344,7 +345,11 @@ describe("<shopify-checkout>", () => {
         await flushProtocolDispatch();
 
         expect(onStartSpy).not.toHaveBeenCalled();
-        expect(telemetrySpy).toHaveBeenCalledWith({ method: "ec.start", failureType: "params" });
+        expect(telemetrySpy).toHaveBeenCalledWith({
+          method: "ec.start",
+          failureType: "params",
+          presentation: "window",
+        });
         expect(consoleErrorSpy).toHaveBeenCalledWith(
           "<shopify-checkout>: dropped ec.start: failed to decode payload",
           "Invalid Checkout.order.id",
@@ -375,6 +380,7 @@ describe("<shopify-checkout>", () => {
           milliseconds: 200,
           result: "success",
           preloaded: false,
+          presentation: "window",
         });
       });
     });
@@ -411,6 +417,7 @@ describe("<shopify-checkout>", () => {
           milliseconds: 200,
           result: "ready",
           preloaded: false,
+          presentation: "window",
         });
       });
 
@@ -425,6 +432,7 @@ describe("<shopify-checkout>", () => {
           milliseconds: expect.any(Number),
           result: "not_ready",
           preloaded: false,
+          presentation: "window",
         });
       });
     });
@@ -471,11 +479,13 @@ describe("<shopify-checkout>", () => {
           reason: "cart_completed",
           retryable: false,
           isRetry: false,
+          presentation: "window",
         });
         expect(durationSpy).toHaveBeenCalledWith({
           milliseconds: expect.any(Number),
           result: "failure",
           preloaded: false,
+          presentation: "window",
         });
       });
 
@@ -537,6 +547,7 @@ describe("<shopify-checkout>", () => {
         expect(decodeError).toHaveBeenCalledExactlyOnceWith({
           method: "ec.error",
           failureType: "params",
+          presentation: "window",
         });
         expect(terminalError).not.toHaveBeenCalled();
       });
@@ -618,6 +629,7 @@ describe("<shopify-checkout>", () => {
             milliseconds: expect.any(Number),
             result: "failure",
             preloaded: false,
+            presentation: "window",
           });
         },
       );
@@ -667,6 +679,7 @@ describe("<shopify-checkout>", () => {
           milliseconds: expect.any(Number),
           result: "failure",
           preloaded: false,
+          presentation: "window",
         });
       });
     });
@@ -1371,6 +1384,22 @@ describe("<shopify-checkout>", () => {
         expect(checkout.checkout).toEqual(decodeCheckout(payload));
       });
 
+      it("accepts protocol messages from shop.com by default", async () => {
+        const { checkout, mockCheckoutWindow } = openPopupCheckout();
+        const onStartSpy = vi.fn();
+        const payload = makeCheckoutPayload();
+        checkout.addEventListener("start", onStartSpy);
+
+        simulateProtocolMessageEvent(checkout, "ec.start", payload, {
+          source: mockCheckoutWindow,
+          origin: "https://shop.com",
+        });
+        await flushProtocolDispatch();
+
+        expect(onStartSpy).toHaveBeenCalledOnce();
+        expect(checkout.checkout).toEqual(decodeCheckout(payload));
+      });
+
       it("drops protocol messages from an untrusted HTTPS origin by default", async () => {
         const { checkout, mockCheckoutWindow } = openPopupCheckout();
         const onStartSpy = vi.fn();
@@ -1441,6 +1470,34 @@ describe("<shopify-checkout>", () => {
         expect(onStartSpy).not.toHaveBeenCalled();
       });
 
+      it.each([
+        "not-a-url",
+        "myhttps://other.example.com/",
+        "https://sub.*.example.com",
+        "https://*.example.com/path",
+        "prefix-https://*.example.com",
+      ])("warns and ignores invalid configured origin %s", async (pattern) => {
+        const { checkout, mockCheckoutWindow } = openPopupCheckout({
+          "allowed-origins": pattern,
+          "log-level": "warn",
+        });
+        const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const onStartSpy = vi.fn();
+        checkout.addEventListener("start", onStartSpy);
+
+        simulateProtocolMessageEvent(checkout, "ec.start", makeCheckoutPayload(), {
+          source: mockCheckoutWindow,
+          origin: "https://fr.example.com",
+        });
+        await flushProtocolDispatch();
+
+        expect(onStartSpy).not.toHaveBeenCalled();
+        expect(checkout.checkout).toBeUndefined();
+        expect(consoleWarnSpy).toHaveBeenCalledWith(
+          `<shopify-checkout>: Ignoring invalid allowed origin "${pattern}"`,
+        );
+      });
+
       it.each(["https://checkout.shop.app", "https://checkout.shop.com"])(
         "accepts protocol messages from a Shopify domain subdomain by default: %s",
         async (origin) => {
@@ -1493,6 +1550,81 @@ describe("<shopify-checkout>", () => {
 
         expect(onStartSpy).toHaveBeenCalledOnce();
       });
+
+      it.each([
+        ["http://other.example.com", "https://other.example.com"],
+        ["http://*.example.com", "https://fr.example.com"],
+      ])(
+        "accepts %s as a configured pattern without warning but refuses HTTPS origin %s",
+        async (pattern, origin) => {
+          const { checkout, mockCheckoutWindow } = openPopupCheckout({
+            "allowed-origins": pattern,
+            "log-level": "warn",
+          });
+          const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+          const onStartSpy = vi.fn();
+          checkout.addEventListener("start", onStartSpy);
+
+          simulateProtocolMessageEvent(checkout, "ec.start", makeCheckoutPayload(), {
+            source: mockCheckoutWindow,
+            origin,
+          });
+          await flushProtocolDispatch();
+
+          expect(onStartSpy).not.toHaveBeenCalled();
+          expect(checkout.checkout).toBeUndefined();
+          expect(consoleWarnSpy).not.toHaveBeenCalledWith(
+            expect.stringContaining("Ignoring invalid allowed origin"),
+          );
+        },
+      );
+
+      it.each([
+        ["https://*.example.com:8443", "https://fr.example.com:8443"],
+        ["https://*.example.com:80", "https://fr.example.com:80"],
+      ])(
+        "accepts protocol messages matching a configured wildcard origin with explicit port %s",
+        async (pattern, origin) => {
+          const { checkout, mockCheckoutWindow } = openPopupCheckout({
+            "allowed-origins": pattern,
+          });
+          const onStartSpy = vi.fn();
+          checkout.addEventListener("start", onStartSpy);
+
+          simulateProtocolMessageEvent(checkout, "ec.start", makeCheckoutPayload(), {
+            source: mockCheckoutWindow,
+            origin,
+          });
+          await flushProtocolDispatch();
+
+          expect(onStartSpy).toHaveBeenCalledOnce();
+        },
+      );
+
+      it.each([
+        ["https://*.example.com:8443", "https://fr.example.com"],
+        ["https://*.example.com:8443", "https://fr.example.com:9443"],
+        ["https://*.example.com:80", "https://fr.example.com"],
+        ["https://*.example.com", "https://fr.example.com:8443"],
+      ])(
+        "refuses protocol messages when the port does not match wildcard origin %s (%s)",
+        async (pattern, origin) => {
+          const { checkout, mockCheckoutWindow } = openPopupCheckout({
+            "allowed-origins": pattern,
+          });
+          const onStartSpy = vi.fn();
+          checkout.addEventListener("start", onStartSpy);
+
+          simulateProtocolMessageEvent(checkout, "ec.start", makeCheckoutPayload(), {
+            source: mockCheckoutWindow,
+            origin,
+          });
+          await flushProtocolDispatch();
+
+          expect(onStartSpy).not.toHaveBeenCalled();
+          expect(checkout.checkout).toBeUndefined();
+        },
+      );
 
       it("normalizes a default HTTPS port in an exact configured origin", async () => {
         const { checkout, mockCheckoutWindow } = openPopupCheckout({
@@ -1635,6 +1767,17 @@ describe("<shopify-checkout>", () => {
         expect(checkout.checkout).toBeUndefined();
       });
 
+      it("rejects messages in validateCheckoutMessageOrigin when src is unset, even with '*'", () => {
+        const event = new MessageEvent("message", { origin: "https://shop.example.com" });
+
+        expect(() => validateCheckoutMessageOrigin(event, undefined, [], vi.fn())).toThrow(
+          "Dropped message because src is invalid or unset",
+        );
+        expect(() => validateCheckoutMessageOrigin(event, undefined, ["*"], vi.fn())).toThrow(
+          "Dropped message because src is invalid or unset",
+        );
+      });
+
       it("drops protocol messages when the event origin is not HTTPS", async () => {
         const { checkout, mockCheckoutWindow } = openPopupCheckout();
         const onStartSpy = vi.fn();
@@ -1736,6 +1879,27 @@ describe("<shopify-checkout>", () => {
 
         expect(onMessageRejected).not.toHaveBeenCalled();
       });
+
+      it("logs an error when onMessageRejected throws", async () => {
+        const { checkout, mockCheckoutWindow } = openPopupCheckout();
+        const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        checkout.onMessageRejected = () => {
+          throw new Error("reporter failed");
+        };
+
+        expect(() => {
+          simulateProtocolMessageEvent(checkout, "ec.start", makeCheckoutPayload(), {
+            source: mockCheckoutWindow,
+            origin: "https://other.example.com",
+          });
+        }).not.toThrow();
+        await flushProtocolDispatch();
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          "<shopify-checkout>: onMessageRejected callback threw",
+          "reporter failed",
+        );
+      });
     });
 
     describe("addEventListener override", () => {
@@ -1801,6 +1965,7 @@ describe("<shopify-checkout>", () => {
       expect(telemetrySpy).toHaveBeenCalledWith({
         method: "unknown",
         failureType: "serialization",
+        presentation: "window",
       });
     });
 

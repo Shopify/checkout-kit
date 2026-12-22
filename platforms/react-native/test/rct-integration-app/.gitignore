@@ -1,5 +1,6 @@
 Package.resolved
 !/Package.resolved
+ReactNativeSPM/
 build/generated/
 build/xcframeworks/
 .build/

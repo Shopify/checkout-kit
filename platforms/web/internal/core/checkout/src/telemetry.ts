@@ -11,6 +11,7 @@ export type {
   CheckoutKitTelemetry,
   RecordingMeasurement,
   TelemetryErrorReason,
+  TelemetryPresentation,
 } from "@shopify/checkout-kit-telemetry";
 
 const defaultTelemetryFactory = (
