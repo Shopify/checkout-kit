@@ -92,10 +92,32 @@ class TextFieldStateTest < Minitest::Test
     end
   end
 
+  # Hosted PCI card iframes on iOS expose a visually-hidden <label> whose StaticText
+  # wraps vertically past the 48pt input, so bare text selectors tap the next field.
+  def test_ios_hosted_field_scroll_and_focus_target_the_iframe_form_container
+    hosted_flows = %w[fill-hosted-text-field.yaml assert-hosted-text-field-value.yaml]
+    hosted_flows.each do |name|
+      ios_scrolls = platform_commands(flow(name), "scrollUntilVisible").select { |platform, _| platform == "ios" }
+      refute_empty ios_scrolls, "#{name} should scroll hosted fields on iOS"
+      ios_scrolls.each do |_, scroll|
+        assert_equal({"text" => "^form$", "containsDescendants" => [{"text" => "^${FIELD_LABEL}$"}]}, scroll["element"], name)
+      end
+    end
+
+    hosted_input = flow("fill-hosted-text-field.yaml").find { |step| step.dig("runFlow", "file") == "input-text.yaml" }
+    assert_equal "true", hosted_input.dig("runFlow", "env", "HOSTED_FIELD")
+
+    ios_focus_taps = platform_commands(flow("input-text.yaml"), "tapOn")
+      .select { |platform, tap| platform == "ios" && !tap["focused"] }
+      .map(&:last)
+    assert_includes ios_focus_taps, {"text" => "^form$", "containsDescendants" => [{"text" => "${LOCATOR}"}]}
+    assert_includes ios_focus_taps, {"text" => "${LOCATOR}"}
+  end
+
   private
 
   def flow(name)
-    YAML.load_stream(File.read(File.expand_path("../flows/checkout/#{name}", __dir__))).last
+    YAML.safe_load(File.read(File.expand_path("../flows/checkout/#{name}", __dir__)).split(/^---\s*$/).last)
   end
 
   # Each command of this kind, with the platform of the runFlow that holds it.

@@ -12,8 +12,32 @@ appId: ${E2E_APP_ID}
 - retry:
     maxRetries: 1
     commands:
-      - tapOn:
-          text: "${LOCATOR}"
+      # On iOS, hosted PCI card iframes expose a visually-hidden <label> whose
+      # StaticText wraps vertically (187-392pt tall) before the <input>, so
+      # tapping text: LOCATOR hits its center inside the next field. Target
+      # the iframe's <form> container instead.
+      - runFlow:
+          when:
+            platform: ios
+            true: ${typeof HOSTED_FIELD !== 'undefined' && HOSTED_FIELD == 'true'}
+          commands:
+            - tapOn:
+                text: "^form$"
+                containsDescendants:
+                  - text: "${LOCATOR}"
+      - runFlow:
+          when:
+            platform: ios
+            true: ${typeof HOSTED_FIELD === 'undefined' || HOSTED_FIELD != 'true'}
+          commands:
+            - tapOn:
+                text: "${LOCATOR}"
+      - runFlow:
+          when:
+            platform: android
+          commands:
+            - tapOn:
+                text: "${LOCATOR}"
       - waitForAnimationToEnd
       - runFlow:
           when:
